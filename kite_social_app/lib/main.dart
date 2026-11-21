@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import 'services/api_service.dart';
-import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/login_screen.dart';
+import 'state/app_state.dart';
+import 'theme/pwrzone_theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await ApiService().init();
+  await AppState().bootstrap();
   runApp(const PwrZoneApp());
 }
 
@@ -15,13 +16,12 @@ class PwrZoneApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'PwrZone',
+      title: 'PWRZONE',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0077B6)),
-        useMaterial3: true,
-      ),
-      home: ApiService().isAuthenticated ? const HomeScreen() : const LoginScreen(),
+      theme: PwrZoneTheme.darkTheme,
+      home: AppState().isAuthenticated
+          ? const HomeScreen()
+          : const LoginScreen(),
     );
   }
 }
