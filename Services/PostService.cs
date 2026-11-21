@@ -16,15 +16,36 @@ public class PostService : IPostService
         _context = context;
     }
 
-    public async Task<IEnumerable<PostDto>> GetPostsAsync(Guid? spotId, Guid? userId, int page, int pageSize, Guid? currentUserId)
+    public Task<IEnumerable<PostDto>> GetPostsAsync(Guid? spotId, Guid? userId, int page, int pageSize, Guid? currentUserId)
+    {
+        return GetPostsAsync(spotId, userId, page, pageSize, currentUserId, null);
+    }
+
+    public async Task<IEnumerable<PostDto>> GetPostsAsync(Guid? spotId, Guid? userId, int page, int pageSize, Guid? currentUserId, string? scope)
     {
         var query = _context.Posts
             .Include(p => p.User)
             .Include(p => p.Spot)
             .Include(p => p.Likes)
             .Include(p => p.Comments)
+            .Include(p => p.MediaItems)
             .AsNoTracking()
             .AsQueryable();
+
+        if (string.Equals(scope?.Trim(), "following", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!currentUserId.HasValue)
+            {
+                return Array.Empty<PostDto>();
+            }
+
+            var followeeIds = await _context.UserFollows
+                .Where(f => f.FollowerId == currentUserId.Value)
+                .Select(f => f.FolloweeId)
+                .ToListAsync();
+
+            query = query.Where(p => p.UserId == currentUserId.Value || followeeIds.Contains(p.UserId));
+        }
 
         if (spotId.HasValue)
         {
@@ -51,6 +72,17 @@ public class PostService : IPostService
                 UserAvatarUrl = p.User.AvatarUrl,
                 Content = p.Content,
                 MediaUrl = p.MediaUrl,
+                MediaItems = p.MediaItems
+                    .OrderBy(m => m.Order)
+                    .Select(m => new PostMediaDto
+                    {
+                        Id = m.Id,
+                        Url = m.Url,
+                        ThumbnailUrl = m.ThumbnailUrl,
+                        MediaType = m.MediaType,
+                        Order = m.Order
+                    })
+                    .ToList(),
                 SpotId = p.SpotId,
                 SpotName = p.Spot != null ? p.Spot.Name : null,
                 KiteSessionId = p.KiteSessionId,
@@ -69,6 +101,7 @@ public class PostService : IPostService
             .Include(p => p.Spot)
             .Include(p => p.Likes)
             .Include(p => p.Comments)
+            .Include(p => p.MediaItems)
             .AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == id);
 
@@ -82,6 +115,17 @@ public class PostService : IPostService
             UserAvatarUrl = post.User.AvatarUrl,
             Content = post.Content,
             MediaUrl = post.MediaUrl,
+            MediaItems = post.MediaItems
+                .OrderBy(m => m.Order)
+                .Select(m => new PostMediaDto
+                {
+                    Id = m.Id,
+                    Url = m.Url,
+                    ThumbnailUrl = m.ThumbnailUrl,
+                    MediaType = m.MediaType,
+                    Order = m.Order
+                })
+                .ToList(),
             SpotId = post.SpotId,
             SpotName = post.Spot?.Name,
             KiteSessionId = post.KiteSessionId,
@@ -104,11 +148,40 @@ public class PostService : IPostService
             return (null, "Referenced session does not exist.");
         }
 
+        var mediaItems = new List<PostMedia>();
+        if (dto.MediaItems != null && dto.MediaItems.Count > 0)
+        {
+            var hasExplicitOrder = dto.MediaItems.Any(m => m.Order != 0);
+            for (var i = 0; i < dto.MediaItems.Count; i++)
+            {
+                var item = dto.MediaItems[i];
+                if (string.IsNullOrWhiteSpace(item.Url))
+                {
+                    continue;
+                }
+
+                mediaItems.Add(new PostMedia
+                {
+                    Id = item.Id != Guid.Empty ? item.Id : Guid.NewGuid(),
+                    Url = item.Url.Trim(),
+                    ThumbnailUrl = item.ThumbnailUrl?.Trim(),
+                    MediaType = string.IsNullOrWhiteSpace(item.MediaType) ? "image" : item.MediaType.Trim().ToLowerInvariant(),
+                    Order = hasExplicitOrder ? item.Order : i
+                });
+            }
+        }
+
+        var orderedMedia = mediaItems.OrderBy(m => m.Order).ToList();
+        var effectiveMediaUrl = !string.IsNullOrWhiteSpace(dto.MediaUrl)
+            ? dto.MediaUrl.Trim()
+            : orderedMedia.FirstOrDefault()?.Url;
+
         var post = new Post
         {
             UserId = userId,
             Content = dto.Content,
-            MediaUrl = dto.MediaUrl,
+            MediaUrl = effectiveMediaUrl,
+            MediaItems = orderedMedia,
             SpotId = dto.SpotId,
             KiteSessionId = dto.KiteSessionId,
             CreatedAtUtc = DateTime.UtcNow
@@ -133,6 +206,14 @@ public class PostService : IPostService
             UserAvatarUrl = user?.AvatarUrl,
             Content = post.Content,
             MediaUrl = post.MediaUrl,
+            MediaItems = orderedMedia.Select(m => new PostMediaDto
+            {
+                Id = m.Id,
+                Url = m.Url,
+                ThumbnailUrl = m.ThumbnailUrl,
+                MediaType = m.MediaType,
+                Order = m.Order
+            }).ToList(),
             SpotId = post.SpotId,
             SpotName = spotName,
             KiteSessionId = post.KiteSessionId,
@@ -156,8 +237,12 @@ public class PostService : IPostService
 
     public async Task<LikeResponseDto?> ToggleLikeAsync(Guid postId, Guid userId)
     {
-        var postExists = await _context.Posts.AnyAsync(p => p.Id == postId);
-        if (!postExists) return null;
+        var postOwnerId = await _context.Posts
+            .Where(p => p.Id == postId)
+            .Select(p => (Guid?)p.UserId)
+            .FirstOrDefaultAsync();
+
+        if (!postOwnerId.HasValue) return null;
 
         var existingLike = await _context.Likes
             .FirstOrDefaultAsync(l => l.PostId == postId && l.UserId == userId);
@@ -177,6 +262,23 @@ public class PostService : IPostService
                 CreatedAtUtc = DateTime.UtcNow
             });
             isLiked = true;
+
+            if (postOwnerId.Value != userId)
+            {
+                var actor = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+                var actorName = actor?.UserName ?? "Someone";
+                _context.Notifications.Add(new Notification
+                {
+                    UserId = postOwnerId.Value,
+                    ActorUserId = actor != null ? userId : null,
+                    Type = "Like",
+                    Title = "New Like",
+                    Body = $"{actorName} liked your post.",
+                    TargetId = postId.ToString(),
+                    IsRead = false,
+                    CreatedAtUtc = DateTime.UtcNow
+                });
+            }
         }
 
         await _context.SaveChangesAsync();
@@ -215,8 +317,12 @@ public class PostService : IPostService
 
     public async Task<CommentDto?> AddCommentAsync(Guid postId, CreateCommentDto dto, Guid userId)
     {
-        var postExists = await _context.Posts.AnyAsync(p => p.Id == postId);
-        if (!postExists) return null;
+        var postOwnerId = await _context.Posts
+            .Where(p => p.Id == postId)
+            .Select(p => (Guid?)p.UserId)
+            .FirstOrDefaultAsync();
+
+        if (!postOwnerId.HasValue) return null;
 
         var comment = new Comment
         {
@@ -227,17 +333,33 @@ public class PostService : IPostService
         };
 
         _context.Comments.Add(comment);
-        await _context.SaveChangesAsync();
 
-        var user = await _context.Users.FindAsync(userId);
+        var actor = await _context.Users.FindAsync(userId);
+        if (postOwnerId.Value != userId)
+        {
+            var actorName = actor?.UserName ?? "Someone";
+            _context.Notifications.Add(new Notification
+            {
+                UserId = postOwnerId.Value,
+                ActorUserId = actor != null ? userId : null,
+                Type = "Comment",
+                Title = "New Comment",
+                Body = $"{actorName} commented on your post.",
+                TargetId = postId.ToString(),
+                IsRead = false,
+                CreatedAtUtc = DateTime.UtcNow
+            });
+        }
+
+        await _context.SaveChangesAsync();
 
         return new CommentDto
         {
             Id = comment.Id,
             PostId = comment.PostId,
             UserId = comment.UserId,
-            UserName = user?.UserName ?? string.Empty,
-            UserAvatarUrl = user?.AvatarUrl,
+            UserName = actor?.UserName ?? string.Empty,
+            UserAvatarUrl = actor?.AvatarUrl,
             Content = comment.Content,
             CreatedAtUtc = comment.CreatedAtUtc
         };

@@ -20,4 +20,5 @@ public class Post
 
     public ICollection<Comment> Comments { get; set; } = new List<Comment>();
     public ICollection<Like> Likes { get; set; } = new List<Like>();
+    public ICollection<PostMedia> MediaItems { get; set; } = new List<PostMedia>();
 }

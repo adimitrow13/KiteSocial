@@ -23,10 +23,13 @@ public class PostsController : ControllerBase
         [FromQuery] Guid? spotId,
         [FromQuery] Guid? userId,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20)
+        [FromQuery] int pageSize = 20,
+        [FromQuery] string? scope = null)
     {
         var currentUserId = GetCurrentUserId();
-        var posts = await _postService.GetPostsAsync(spotId, userId, page, pageSize, currentUserId);
+        var posts = string.IsNullOrWhiteSpace(scope)
+            ? await _postService.GetPostsAsync(spotId, userId, page, pageSize, currentUserId)
+            : await _postService.GetPostsAsync(spotId, userId, page, pageSize, currentUserId, scope);
         return Ok(posts);
     }
 

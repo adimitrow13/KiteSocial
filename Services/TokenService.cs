@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using KiteSocial.API.Models.Entities;
 using KiteSocial.API.Services.Interfaces;
@@ -15,8 +16,15 @@ public class TokenService : ITokenService
     public TokenService(IConfiguration config)
     {
         _config = config;
-        var jwtKey = _config["Jwt:Key"] 
-            ?? throw new InvalidOperationException("Jwt:Key is not configured in appsettings.");
+        var jwtKey = Environment.GetEnvironmentVariable("JWT_SECRET_KEY")
+            ?? Environment.GetEnvironmentVariable("JWT_KEY")
+            ?? _config["Jwt:Key"];
+
+        if (string.IsNullOrWhiteSpace(jwtKey))
+        {
+            throw new InvalidOperationException("Jwt:Key is not configured in appsettings or JWT_SECRET_KEY environment variable.");
+        }
+
         _key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
     }
 
@@ -27,13 +35,16 @@ public class TokenService : ITokenService
             new(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new(ClaimTypes.Name, user.UserName ?? string.Empty),
             new(ClaimTypes.Email, user.Email ?? string.Empty),
-            new("FullName", user.FullName)
+            new("FullName", user.FullName),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
 
         var creds = new SigningCredentials(_key, SecurityAlgorithms.HmacSha256Signature);
 
-        var expireDays = int.TryParse(_config["Jwt:ExpireDays"], out var days) ? days : 7;
-        var expires = DateTime.UtcNow.AddDays(expireDays);
+        var expireMinutes = int.TryParse(_config["Jwt:ExpireMinutes"], out var minutes) && minutes > 0
+            ? minutes
+            : 15;
+        var expires = DateTime.UtcNow.AddMinutes(expireMinutes);
 
         var tokenDescriptor = new SecurityTokenDescriptor
         {
@@ -48,5 +59,27 @@ public class TokenService : ITokenService
         var token = tokenHandler.CreateToken(tokenDescriptor);
 
         return (tokenHandler.WriteToken(token), expires);
+    }
+
+    public (string RefreshToken, DateTime ExpiresAtUtc) CreateRefreshToken()
+    {
+        var randomBytes = RandomNumberGenerator.GetBytes(64);
+        var token = Convert.ToBase64String(randomBytes)
+            .Replace('+', '-')
+            .Replace('/', '_')
+            .TrimEnd('=');
+
+        var expireDays = int.TryParse(_config["Jwt:RefreshTokenExpireDays"], out var days) && days > 0
+            ? days
+            : 30;
+        var expires = DateTime.UtcNow.AddDays(expireDays);
+
+        return (token, expires);
+    }
+
+    public string HashToken(string token)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(token));
+        return Convert.ToHexString(bytes).ToLowerInvariant();
     }
 }

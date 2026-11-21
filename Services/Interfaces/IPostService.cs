@@ -13,6 +13,7 @@ public enum PostDeleteResult
 public interface IPostService
 {
     Task<IEnumerable<PostDto>> GetPostsAsync(Guid? spotId, Guid? userId, int page, int pageSize, Guid? currentUserId);
+    Task<IEnumerable<PostDto>> GetPostsAsync(Guid? spotId, Guid? userId, int page, int pageSize, Guid? currentUserId, string? scope);
     Task<PostDto?> GetPostByIdAsync(Guid id, Guid? currentUserId);
     Task<(PostDto? Post, string? ErrorMessage)> CreatePostAsync(CreatePostDto dto, Guid userId);
     Task<PostDeleteResult> DeletePostAsync(Guid id, Guid userId);

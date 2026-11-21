@@ -1,10 +1,9 @@
 using System.Text;
 using System.Threading.RateLimiting;
 using KiteSocial.API.Data;
+using KiteSocial.API.Hubs;
 using KiteSocial.API.Infrastructure;
 using KiteSocial.API.Models.Entities;
-using KiteSocial.API.Services;
-using KiteSocial.API.Services.Interfaces;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
@@ -94,6 +93,19 @@ builder.Services.AddAuthentication(options =>
             ValidateLifetime = true,
             ClockSkew = TimeSpan.Zero
         };
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                var path = context.HttpContext.Request.Path;
+                if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs/chat"))
+                {
+                    context.Token = accessToken;
+                }
+                return Task.CompletedTask;
+            }
+        };
     });
 
 builder.Services.AddAuthorization();
@@ -132,19 +144,20 @@ builder.Services.AddCors(options =>
     });
 });
 
-// Application Services
-builder.Services.AddScoped<ITokenService, TokenService>();
-builder.Services.AddScoped<ISpotService, SpotService>();
-builder.Services.AddScoped<ISessionService, SessionService>();
-builder.Services.AddScoped<IPostService, PostService>();
+// Application Services (Core Platform + Community & SignalR)
+builder.Services.AddCorePlatformServices();
+builder.Services.AddCommunityServices();
 
 var app = builder.Build();
 
-// Auto-apply database migrations on startup
+// Auto-apply database migrations on startup for relational providers
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<KiteSocialDbContext>();
-    db.Database.Migrate();
+    if (db.Database.IsRelational())
+    {
+        db.Database.Migrate();
+    }
 }
 
 // Configure the HTTP request pipeline.
@@ -176,5 +189,6 @@ app.MapHealthChecks("/health/ready", new Microsoft.AspNetCore.Diagnostics.Health
 }).AllowAnonymous();
 
 app.MapControllers().RequireRateLimiting("api-limit");
+app.MapHub<ChatHub>("/hubs/chat");
 
 app.Run();
