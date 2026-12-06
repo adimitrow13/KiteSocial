@@ -18,6 +18,13 @@ public static class CorePlatformServiceExtensions
         services.TryAddScoped<ISpotService, SpotService>();
         services.TryAddScoped<ISessionService, SessionService>();
 
+        services.AddMemoryCache();
+        services.AddHttpClient<IWindService, WindService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(5);
+        });
+        services.AddHostedService<VtmisPollingBackgroundService>();
+
         return services;
     }
 }
