@@ -50,6 +50,11 @@ class ApiConstants {
   static String spotById(String id) => '$spots/$id';
   static String spotSessions(String id) => '$spots/$id/sessions';
 
+  // Wind & VTMIS
+  static const String windVtmis = '/api/wind/vtmis';
+  static const String windVtmisRefresh = '/api/wind/vtmis/refresh';
+  static String spotForecast(String spotId) => '/api/wind/spots/$spotId/forecast';
+
   // Sessions
   static const String sessions = '/api/sessions';
   static const String mySessions = '/api/sessions/my';

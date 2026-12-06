@@ -2,10 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
+import '../services/demo_store.dart';
+import '../utils/wind_math.dart';
 
 /// Reactive application state shared across all PWRZONE screens.
 class AppState extends ChangeNotifier {
   static const String _themePrefKey = 'pz_theme_mode';
+  static const String _favoritesPrefKey = 'pz_favorite_spots';
+  static const Set<String> _defaultFavoriteIds = {
+    's1',
+    'bg_pomorie',
+    's4',
+    'bg_kavatsi',
+  };
 
   static final AppState _instance = AppState._internal();
   factory AppState() => _instance;
@@ -30,7 +39,7 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _loadThemePreference() async {
+  Future<void> _loadPreferences() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString(_themePrefKey);
@@ -38,6 +47,12 @@ class AppState extends ChangeNotifier {
         themeMode = ThemeMode.light;
       } else if (saved == 'dark') {
         themeMode = ThemeMode.dark;
+      }
+      final favs = prefs.getStringList(_favoritesPrefKey);
+      if (favs != null) {
+        favoriteSpotIds = favs.toSet();
+      } else {
+        favoriteSpotIds = Set<String>.from(_defaultFavoriteIds);
       }
     } catch (_) {}
   }
@@ -47,12 +62,20 @@ class AppState extends ChangeNotifier {
   bool get isDemoMode => _api.isDemoMode;
 
   List<Post> feedPosts = [];
-  String feedScope = 'all'; // all | following | sessions
+  String feedScope = 'all'; // all | spots | following
 
   List<Spot> spots = [];
   String spotCountryFilter = 'България';
+  String spotSportFilter = 'Всички';
   int? spotWaterTypeFilter;
   String spotSearchQuery = '';
+  int compareDayIdx = 0;
+
+  Set<String> favoriteSpotIds = Set<String>.from(_defaultFavoriteIds);
+  final Set<String> dismissedPinIds = {};
+
+  Map<String, VtmisStation> vtmisStations = {};
+  final Map<String, SpotForecast> forecastsBySpotId = {};
 
   List<KiteSession> mySessions = [];
   SessionStats sessionStats = const SessionStats();
@@ -86,11 +109,12 @@ class AppState extends ChangeNotifier {
     sessionStats = const SessionStats();
     myClubs = [];
     notifications = [];
+    dismissedPinIds.clear();
     notifyListeners();
   }
 
   Future<void> bootstrap() async {
-    await _loadThemePreference();
+    await _loadPreferences();
     await _api.init();
     if (_api.isAuthenticated) {
       await refreshAll();
@@ -104,6 +128,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> enterDemoMode() async {
+    await _loadPreferences();
     await _api.enterDemoMode();
     await refreshAll();
     notifyListeners();
@@ -115,6 +140,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> refreshAll() async {
+    await loadVtmisStations();
     await Future.wait([
       loadFeed(),
       loadSpots(),
@@ -123,6 +149,113 @@ class AppState extends ChangeNotifier {
       loadMyClubs(),
       loadNotifications(),
     ]);
+  }
+
+  // --- WIND & VTMIS ---
+
+  Future<void> loadVtmisStations() async {
+    try {
+      final list = await _api.getVtmisStations();
+      vtmisStations = {for (final s in list) s.id: s};
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> refreshVtmisStations() async {
+    try {
+      final list = await _api.refreshVtmisStations();
+      vtmisStations = {for (final s in list) s.id: s};
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  VtmisStation? getVtmisForSpot(Spot spot) {
+    final stationId = spot.vtmisStationId;
+    if (stationId == null || stationId.isEmpty) return null;
+    return vtmisStations[stationId] ?? DemoStore.instance.vtmisStations[stationId];
+  }
+
+  SpotForecast getForecastForSpot(Spot spot) {
+    final cached = forecastsBySpotId[spot.id];
+    if (cached != null) return cached;
+    return DemoStore.instance.buildForecastForSpot(spot);
+  }
+
+  Future<SpotForecast> loadSpotForecast(Spot spot) async {
+    final fc = await _api.getSpotForecast(spot);
+    forecastsBySpotId[spot.id] = fc;
+    if (fc.liveStation != null) {
+      vtmisStations[fc.liveStation!.id] = fc.liveStation!;
+    }
+    notifyListeners();
+    return fc;
+  }
+
+  ({double kts, String dir, double deg, bool live})? getCurrentWind(Spot spot) {
+    final v = getVtmisForSpot(spot);
+    if (v != null) {
+      return (
+        kts: v.kts,
+        dir: v.direction,
+        deg: v.flowDeg.toDouble(),
+        live: true,
+      );
+    }
+    final parsed = WindMath.parseLiveWindText(spot.liveWind);
+    if (parsed != null) {
+      return (kts: parsed.kts, dir: parsed.dir, deg: parsed.deg, live: false);
+    }
+    return null;
+  }
+
+  bool? isSpotOffshore(Spot spot) {
+    final w = getCurrentWind(spot);
+    if (w == null) return null;
+    final allowed = WindMath.isDirAllowed(spot.bestWindDirections ?? '', w.dir);
+    return allowed == null ? null : !allowed;
+  }
+
+  KiteFitResult? computeSpotKiteFit(Spot spot) {
+    final w = getCurrentWind(spot);
+    if (w == null) return null;
+    return computeKiteFit(
+      kts: w.kts,
+      dir: w.dir,
+      deg: w.deg,
+      live: w.live,
+      bestWindDirections: spot.bestWindDirections ?? '',
+      sports: spot.sports,
+      quiver: currentUser?.kites ?? const [9, 12],
+    );
+  }
+
+  Future<void> toggleFavoriteSpot(String spotId) async {
+    final next = Set<String>.from(favoriteSpotIds);
+    if (!next.remove(spotId)) {
+      next.add(spotId);
+    }
+    favoriteSpotIds = next;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_favoritesPrefKey, favoriteSpotIds.toList());
+    } catch (_) {}
+  }
+
+  void dismissPin(String postId) {
+    dismissedPinIds.add(postId);
+    notifyListeners();
+  }
+
+  void setSportFilter(String sport) {
+    if (spotSportFilter == sport) return;
+    spotSportFilter = sport;
+    notifyListeners();
+  }
+
+  void setCompareDay(int dayIdx) {
+    compareDayIdx = dayIdx.clamp(0, 2);
+    notifyListeners();
   }
 
   // --- FEED ---
@@ -138,7 +271,18 @@ class AppState extends ChangeNotifier {
     try {
       final apiScope = feedScope == 'following' ? 'following' : 'all';
       var items = await _api.getFeed(scope: apiScope);
-      if (feedScope == 'sessions') {
+      if (feedScope == 'spots') {
+        items = items
+            .where((p) => p.spotId != null && favoriteSpotIds.contains(p.spotId))
+            .toList();
+      } else if (feedScope == 'following' && _api.isDemoMode) {
+        final me = currentUser?.id;
+        items = items.where((p) {
+          if (p.userId == me) return true;
+          final prof = DemoStore.instance.publicProfiles[p.userId];
+          return prof?.isFollowedByCurrentUser ?? false;
+        }).toList();
+      } else if (feedScope == 'sessions') {
         items = items.where((p) => p.kiteSessionId != null).toList();
       }
       feedPosts = items;
@@ -156,6 +300,9 @@ class AppState extends ChangeNotifier {
     String? kiteSessionId,
     String? mediaUrl,
     List<PostMedia>? mediaItems,
+    PostQuote? quote,
+    ConditionReport? report,
+    PostSessionSummary? sessionSummary,
   }) async {
     final created = await _api.createPost(
       content: content,
@@ -163,10 +310,100 @@ class AppState extends ChangeNotifier {
       kiteSessionId: kiteSessionId,
       mediaUrl: mediaUrl,
       mediaItems: mediaItems,
+      quote: quote,
+      report: report,
+      sessionSummary: sessionSummary,
     );
     feedPosts = [created, ...feedPosts];
     notifyListeners();
     return created;
+  }
+
+  Future<Post> quoteToFeed(
+    PostQuote quote,
+    String comment, {
+    String? spotId,
+  }) async {
+    final text = comment.trim().isNotEmpty ? comment.trim() : quote.title;
+    final created = await createPost(
+      content: text,
+      spotId: spotId,
+      quote: quote,
+    );
+    if (quote.kind == 'post') {
+      final idx = feedPosts.indexWhere((p) => p.id == quote.refId);
+      if (idx >= 0) {
+        feedPosts[idx].quotesCount += 1;
+      }
+    }
+    notifyListeners();
+    return created;
+  }
+
+  void toggleSavePost(String postId) {
+    final idx = feedPosts.indexWhere((p) => p.id == postId);
+    if (idx < 0) return;
+    feedPosts[idx].isSavedByCurrentUser = !feedPosts[idx].isSavedByCurrentUser;
+    notifyListeners();
+  }
+
+  Future<void> logSessionAndOptionalPost({
+    required String spotId,
+    required int durationMinutes,
+    required double windSpeedKnots,
+    required double kiteSize,
+    required int boardType,
+    double? maxJumpHeightMeters,
+    String? notes,
+    required bool shareToFeed,
+  }) async {
+    final createdSession = await _api.logSession(
+      spotId: spotId,
+      sessionDate: DateTime.now(),
+      durationMinutes: durationMinutes,
+      windSpeedKnots: windSpeedKnots,
+      kiteSize: kiteSize,
+      boardType: boardType,
+      maxJumpHeightMeters: maxJumpHeightMeters,
+      notes: notes,
+    );
+
+    mySessions = [createdSession, ...mySessions];
+    _recalculateStatsLocally();
+
+    final spotIdx = spots.indexWhere((s) => s.id == spotId);
+    if (spotIdx >= 0) {
+      spots[spotIdx] = spots[spotIdx].copyWith(
+        sessionsCount: spots[spotIdx].sessionsCount + 1,
+      );
+    }
+
+    if (shareToFeed) {
+      final boardLabel = BoardTypeInfo.label(boardType);
+      final trimmedNotes = notes?.trim() ?? '';
+      final content = trimmedNotes.isNotEmpty
+          ? trimmedNotes
+          : 'Отлична сесия на ${createdSession.spotName} с $kiteSize m² $boardLabel.';
+      await createPost(
+        content: content,
+        spotId: spotId,
+        kiteSessionId: createdSession.id,
+        sessionSummary: PostSessionSummary(
+          durationMinutes: durationMinutes,
+          kiteSize: kiteSize,
+          boardLabel: boardLabel,
+          jumpHeightMeters: maxJumpHeightMeters,
+          windKnots: windSpeedKnots,
+        ),
+      );
+    }
+
+    if (!_api.isDemoMode) {
+      try {
+        sessionStats = await _api.getSessionStats();
+      } catch (_) {}
+    }
+    notifyListeners();
   }
 
   Future<void> deletePost(String postId) async {

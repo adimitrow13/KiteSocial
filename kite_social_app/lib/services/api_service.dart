@@ -617,15 +617,21 @@ class ApiService {
     throw _buildException(response, fallback: 'Грешка при зареждане.');
   }
 
-  // --- SPOTS ---
+  // --- SPOTS & WIND ---
 
   Future<List<Spot>> getSpots({
     String? country,
     String? search,
     int? waterType,
+    String? sport,
   }) async {
     if (_isDemoMode) {
-      return _filterDemoSpots(country: country, search: search, waterType: waterType);
+      return _filterDemoSpots(
+        country: country,
+        search: search,
+        waterType: waterType,
+        sport: sport,
+      );
     }
 
     final query = <String, String>{};
@@ -637,6 +643,9 @@ class ApiService {
     }
     if (waterType != null) {
       query['waterType'] = waterType.toString();
+    }
+    if (sport != null && sport.isNotEmpty && sport != 'Всички') {
+      query['sport'] = sport;
     }
 
     try {
@@ -663,6 +672,7 @@ class ApiService {
           country: country,
           search: search,
           waterType: waterType,
+          sport: sport,
         );
       }
       rethrow;
@@ -673,6 +683,7 @@ class ApiService {
     String? country,
     String? search,
     int? waterType,
+    String? sport,
   }) {
     DemoStore.instance.ensureInitialized();
     return DemoStore.instance.spots.where((s) {
@@ -683,15 +694,93 @@ class ApiService {
         return false;
       }
       if (waterType != null && s.waterType != waterType) return false;
+      if (sport != null &&
+          sport.isNotEmpty &&
+          sport != 'Всички' &&
+          !s.sports.contains(sport)) {
+        return false;
+      }
       if (search != null && search.trim().isNotEmpty) {
         final q = search.trim().toLowerCase();
         final match = s.name.toLowerCase().contains(q) ||
+            s.shortName.toLowerCase().contains(q) ||
             s.country.toLowerCase().contains(q) ||
             (s.region?.toLowerCase().contains(q) ?? false);
         if (!match) return false;
       }
       return true;
     }).toList();
+  }
+
+  Future<List<VtmisStation>> getVtmisStations() async {
+    if (_isDemoMode) {
+      DemoStore.instance.ensureInitialized();
+      return DemoStore.instance.vtmisStations.values.toList();
+    }
+
+    try {
+      final response = await _execute(
+        () => http.get(
+          _uri(ApiConstants.windVtmis),
+          headers: _headers(requiresAuth: false),
+        ),
+      );
+      if (response.statusCode == 200) {
+        final list = jsonDecode(response.body) as List<dynamic>;
+        return list
+            .whereType<Map<String, dynamic>>()
+            .map(VtmisStation.fromJson)
+            .toList();
+      }
+    } catch (_) {}
+    DemoStore.instance.ensureInitialized();
+    return DemoStore.instance.vtmisStations.values.toList();
+  }
+
+  Future<List<VtmisStation>> refreshVtmisStations() async {
+    if (_isDemoMode) {
+      return DemoStore.instance.refreshVtmisTick();
+    }
+
+    try {
+      final response = await _execute(
+        () => http.post(
+          _uri(ApiConstants.windVtmisRefresh),
+          headers: _headers(requiresAuth: false),
+        ),
+      );
+      if (response.statusCode == 200) {
+        final list = jsonDecode(response.body) as List<dynamic>;
+        return list
+            .whereType<Map<String, dynamic>>()
+            .map(VtmisStation.fromJson)
+            .toList();
+      }
+    } catch (_) {}
+    return DemoStore.instance.refreshVtmisTick();
+  }
+
+  Future<SpotForecast> getSpotForecast(Spot spot) async {
+    if (_isDemoMode) {
+      DemoStore.instance.ensureInitialized();
+      return DemoStore.instance.buildForecastForSpot(spot);
+    }
+
+    try {
+      final response = await _execute(
+        () => http.get(
+          _uri(ApiConstants.spotForecast(spot.id)),
+          headers: _headers(requiresAuth: false),
+        ),
+      );
+      if (response.statusCode == 200) {
+        return SpotForecast.fromJson(
+          jsonDecode(response.body) as Map<String, dynamic>,
+        );
+      }
+    } catch (_) {}
+    DemoStore.instance.ensureInitialized();
+    return DemoStore.instance.buildForecastForSpot(spot);
   }
 
   Future<Spot> createSpot({
@@ -966,6 +1055,9 @@ class ApiService {
     String? kiteSessionId,
     String? mediaUrl,
     List<PostMedia>? mediaItems,
+    PostQuote? quote,
+    ConditionReport? report,
+    PostSessionSummary? sessionSummary,
   }) async {
     if (_isDemoMode) {
       DemoStore.instance.ensureInitialized();
@@ -978,12 +1070,17 @@ class ApiService {
         id: 'post-${DateTime.now().millisecondsSinceEpoch}',
         userId: DemoStore.instance.demoUser.id,
         userName: DemoStore.instance.demoUser.username,
+        authorFullName: DemoStore.instance.demoUser.fullName,
+        badgeType: DemoStore.instance.demoUser.badgeType,
         content: content,
         mediaUrl: mediaUrl,
         mediaItems: mediaItems ?? const [],
         spotId: spotId,
         spotName: spotName,
         kiteSessionId: kiteSessionId,
+        quote: quote,
+        report: report,
+        sessionSummary: sessionSummary,
         likesCount: 0,
         commentsCount: 0,
         isLikedByCurrentUser: false,
@@ -1091,6 +1188,8 @@ class ApiService {
         postId: postId,
         userId: DemoStore.instance.demoUser.id,
         userName: DemoStore.instance.demoUser.username,
+        authorFullName: DemoStore.instance.demoUser.fullName,
+        badgeType: DemoStore.instance.demoUser.badgeType,
         content: content,
         createdAtUtc: DateTime.now(),
       );

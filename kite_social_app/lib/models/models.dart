@@ -133,6 +133,11 @@ class User {
   final String? avatarUrl;
   final String? homeSpotId;
   final String? homeSpotName;
+  final List<int> kites;
+  final String badgeType; // none | pro | club
+  final double locationLat;
+  final double locationLon;
+  final String locationName;
   final DateTime createdAtUtc;
 
   User({
@@ -145,10 +150,26 @@ class User {
     this.avatarUrl,
     this.homeSpotId,
     this.homeSpotName,
+    this.kites = const [9, 12],
+    this.badgeType = 'none',
+    this.locationLat = 42.50,
+    this.locationLon = 27.47,
+    this.locationName = 'Бургас',
     DateTime? createdAtUtc,
   }) : createdAtUtc = createdAtUtc ?? DateTime.now();
 
   String get skillLevelDisplay => SkillLevelInfo.label(skillLevel);
+
+  String get initials {
+    final parts = fullName.trim().split(RegExp(r'\s+'));
+    if (parts.length >= 2 && parts[0].isNotEmpty && parts[1].isNotEmpty) {
+      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+    }
+    if (fullName.trim().isNotEmpty) {
+      return fullName.trim().substring(0, fullName.trim().length >= 2 ? 2 : 1).toUpperCase();
+    }
+    return 'PZ';
+  }
 
   User copyWith({
     String? fullName,
@@ -157,6 +178,11 @@ class User {
     String? avatarUrl,
     String? homeSpotId,
     String? homeSpotName,
+    List<int>? kites,
+    String? badgeType,
+    double? locationLat,
+    double? locationLon,
+    String? locationName,
   }) {
     return User(
       id: id,
@@ -168,11 +194,23 @@ class User {
       avatarUrl: avatarUrl ?? this.avatarUrl,
       homeSpotId: homeSpotId ?? this.homeSpotId,
       homeSpotName: homeSpotName ?? this.homeSpotName,
+      kites: kites ?? this.kites,
+      badgeType: badgeType ?? this.badgeType,
+      locationLat: locationLat ?? this.locationLat,
+      locationLon: locationLon ?? this.locationLon,
+      locationName: locationName ?? this.locationName,
       createdAtUtc: createdAtUtc,
     );
   }
 
   factory User.fromJson(Map<String, dynamic> json) {
+    final rawKites = json['kites'] as List<dynamic>?;
+    final parsedKites = rawKites
+            ?.whereType<num>()
+            .map((e) => e.toInt())
+            .where((e) => e > 0)
+            .toList() ??
+        const [9, 12];
     return User(
       id: (json['id'] ?? '').toString(),
       username: (json['username'] ?? '').toString(),
@@ -183,6 +221,11 @@ class User {
       avatarUrl: json['avatarUrl'] as String?,
       homeSpotId: json['homeSpotId']?.toString(),
       homeSpotName: json['homeSpotName'] as String?,
+      kites: parsedKites.isNotEmpty ? parsedKites : const [9, 12],
+      badgeType: (json['badgeType'] as String?) ?? 'none',
+      locationLat: (json['locationLat'] as num?)?.toDouble() ?? 42.50,
+      locationLon: (json['locationLon'] as num?)?.toDouble() ?? 27.47,
+      locationName: (json['locationName'] as String?) ?? 'Бургас',
       createdAtUtc: _parseDateTime(json['createdAtUtc']),
     );
   }
@@ -300,15 +343,158 @@ class UserSummary {
   }
 }
 
+class VtmisStation {
+  final String id;
+  final String station;
+  final double kts;
+  final double ms;
+  final double gustKts;
+  final String direction;
+  final int flowDeg;
+  final int headingDeg;
+  final double temperatureC;
+  final int pressureHpa;
+  final String updatedAt;
+  final DateTime updatedAtUtc;
+  final String source;
+
+  const VtmisStation({
+    required this.id,
+    required this.station,
+    required this.kts,
+    required this.ms,
+    required this.gustKts,
+    required this.direction,
+    required this.flowDeg,
+    required this.headingDeg,
+    required this.temperatureC,
+    required this.pressureHpa,
+    required this.updatedAt,
+    required this.updatedAtUtc,
+    this.source = 'VTMIS 1-min',
+  });
+
+  factory VtmisStation.fromJson(Map<String, dynamic> json) {
+    return VtmisStation(
+      id: (json['id'] ?? '').toString(),
+      station: (json['station'] ?? '').toString(),
+      kts: (json['kts'] as num?)?.toDouble() ?? 0.0,
+      ms: (json['ms'] as num?)?.toDouble() ?? 0.0,
+      gustKts: (json['gustKts'] as num?)?.toDouble() ?? 0.0,
+      direction: (json['direction'] ?? 'NE').toString(),
+      flowDeg: (json['flowDeg'] as num?)?.toInt() ?? 225,
+      headingDeg: (json['headingDeg'] as num?)?.toInt() ?? 45,
+      temperatureC: (json['temperatureC'] as num?)?.toDouble() ?? 22.0,
+      pressureHpa: (json['pressureHpa'] as num?)?.toInt() ?? 1015,
+      updatedAt: (json['updatedAt'] ?? '11:39').toString(),
+      updatedAtUtc: _parseDateTime(json['updatedAtUtc']),
+      source: (json['source'] ?? 'VTMIS 1-min').toString(),
+    );
+  }
+}
+
+class HourlyWindSlot {
+  final String hourLabel;
+  final int kts;
+  final int gustKts;
+  final String dir;
+  final double flowDeg;
+  final String waveMeters;
+  final int temperatureC;
+
+  const HourlyWindSlot({
+    required this.hourLabel,
+    required this.kts,
+    required this.gustKts,
+    required this.dir,
+    required this.flowDeg,
+    required this.waveMeters,
+    required this.temperatureC,
+  });
+
+  factory HourlyWindSlot.fromJson(Map<String, dynamic> json) {
+    return HourlyWindSlot(
+      hourLabel: (json['hourLabel'] ?? json['h'] ?? '').toString(),
+      kts: (json['kts'] as num?)?.toInt() ?? 0,
+      gustKts: (json['gustKts'] as num?)?.toInt() ?? (json['gust'] as num?)?.toInt() ?? 0,
+      dir: (json['direction'] ?? json['dir'] ?? 'NE').toString(),
+      flowDeg: (json['flowDeg'] as num?)?.toDouble() ?? (json['deg'] as num?)?.toDouble() ?? 225.0,
+      waveMeters: (json['waveMeters'] ?? json['wave'] ?? '0.5').toString(),
+      temperatureC: (json['temperatureC'] as num?)?.toInt() ?? (json['temp'] as num?)?.toInt() ?? 21,
+    );
+  }
+}
+
+class DailyWindForecast {
+  final String label;
+  final List<HourlyWindSlot> slots;
+
+  const DailyWindForecast({
+    required this.label,
+    required this.slots,
+  });
+
+  factory DailyWindForecast.fromJson(Map<String, dynamic> json) {
+    final rawSlots = json['slots'] as List<dynamic>? ?? const [];
+    return DailyWindForecast(
+      label: (json['label'] ?? 'Днес').toString(),
+      slots: rawSlots
+          .whereType<Map<String, dynamic>>()
+          .map(HourlyWindSlot.fromJson)
+          .toList(),
+    );
+  }
+}
+
+class SpotForecast {
+  final String spotId;
+  final String waterTempC;
+  final VtmisStation? liveStation;
+  final List<DailyWindForecast> days;
+  final String source;
+  final bool isInland;
+
+  const SpotForecast({
+    required this.spotId,
+    required this.waterTempC,
+    this.liveStation,
+    required this.days,
+    this.source = 'Open-Meteo ICON-EU',
+    this.isInland = false,
+  });
+
+  factory SpotForecast.fromJson(Map<String, dynamic> json) {
+    final rawDays = json['days'] as List<dynamic>? ?? const [];
+    return SpotForecast(
+      spotId: (json['spotId'] ?? '').toString(),
+      waterTempC: (json['waterTempC'] ?? json['waterTemp'] ?? '20°').toString(),
+      liveStation: json['liveStation'] is Map<String, dynamic>
+          ? VtmisStation.fromJson(json['liveStation'] as Map<String, dynamic>)
+          : null,
+      days: rawDays
+          .whereType<Map<String, dynamic>>()
+          .map(DailyWindForecast.fromJson)
+          .toList(),
+      source: (json['source'] ?? 'Open-Meteo ICON-EU').toString(),
+    );
+  }
+}
+
 class Spot {
   final String id;
   final String name;
+  final String shortName;
   final String country;
   final String? region;
   final double? latitude;
   final double? longitude;
   final int waterType;
   final String? bestWindDirections;
+  final List<String> sports;
+  final String? vtmisStationId;
+  final String? liveWind;
+  final int onWater;
+  final SpotForecast? forecast;
   final String? description;
   final String? imageUrl;
   final String? createdById;
@@ -319,32 +505,50 @@ class Spot {
   Spot({
     required this.id,
     required this.name,
+    String? shortName,
     required this.country,
     this.region,
     this.latitude,
     this.longitude,
     required this.waterType,
     this.bestWindDirections,
+    this.sports = const ['Кайт'],
+    this.vtmisStationId,
+    this.liveWind,
+    this.onWater = 0,
+    this.forecast,
     this.description,
     this.imageUrl,
     this.createdById,
     this.createdByName,
     this.sessionsCount = 0,
     DateTime? createdAtUtc,
-  }) : createdAtUtc = createdAtUtc ?? DateTime.now();
+  })  : shortName = (shortName != null && shortName.isNotEmpty) ? shortName : name,
+        createdAtUtc = createdAtUtc ?? DateTime.now();
 
   String get waterTypeDisplay => WaterTypeInfo.label(waterType);
 
-  Spot copyWith({int? sessionsCount}) {
+  Spot copyWith({
+    int? sessionsCount,
+    int? onWater,
+    String? liveWind,
+    SpotForecast? forecast,
+  }) {
     return Spot(
       id: id,
       name: name,
+      shortName: shortName,
       country: country,
       region: region,
       latitude: latitude,
       longitude: longitude,
       waterType: waterType,
       bestWindDirections: bestWindDirections,
+      sports: sports,
+      vtmisStationId: vtmisStationId,
+      liveWind: liveWind ?? this.liveWind,
+      onWater: onWater ?? this.onWater,
+      forecast: forecast ?? this.forecast,
       description: description,
       imageUrl: imageUrl,
       createdById: createdById,
@@ -355,15 +559,26 @@ class Spot {
   }
 
   factory Spot.fromJson(Map<String, dynamic> json) {
+    final rawSports = json['sports'] as List<dynamic>?;
+    final parsedSports = rawSports
+            ?.map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList() ??
+        const ['Кайт'];
     return Spot(
       id: (json['id'] ?? '').toString(),
       name: (json['name'] ?? '').toString(),
+      shortName: json['shortName'] as String?,
       country: (json['country'] ?? '').toString(),
       region: json['region'] as String?,
       latitude: (json['latitude'] as num?)?.toDouble(),
       longitude: (json['longitude'] as num?)?.toDouble(),
       waterType: WaterTypeInfo.parse(json['waterType']),
       bestWindDirections: json['bestWindDirections'] as String?,
+      sports: parsedSports.isNotEmpty ? parsedSports : const ['Кайт'],
+      vtmisStationId: json['vtmisStationId'] as String?,
+      liveWind: json['liveWind'] as String?,
+      onWater: (json['onWater'] as num?)?.toInt() ?? 0,
       description: json['description'] as String?,
       imageUrl: json['imageUrl'] as String?,
       createdById: json['createdById']?.toString(),
@@ -494,38 +709,129 @@ class PostMedia {
   }
 }
 
+class ConditionReport {
+  final int kts;
+  final String dir;
+  final double flowDeg;
+  final String wave;
+  final int ageMin;
+
+  const ConditionReport({
+    required this.kts,
+    required this.dir,
+    required this.flowDeg,
+    required this.wave,
+    required this.ageMin,
+  });
+
+  bool get isStale => ageMin >= 120;
+}
+
+class PostQuote {
+  final String kind; // post | listing | announcement
+  final String refId;
+  final String author;
+  final String badgeType; // none | pro | club
+  final String title;
+  final String meta;
+
+  const PostQuote({
+    required this.kind,
+    required this.refId,
+    required this.author,
+    this.badgeType = 'none',
+    required this.title,
+    required this.meta,
+  });
+}
+
+class PostSessionSummary {
+  final int durationMinutes;
+  final double kiteSize;
+  final String boardLabel;
+  final double? jumpHeightMeters;
+  final double? windKnots;
+
+  const PostSessionSummary({
+    required this.durationMinutes,
+    required this.kiteSize,
+    required this.boardLabel,
+    this.jumpHeightMeters,
+    this.windKnots,
+  });
+}
+
 class Post {
   final String id;
+  final String kind; // normal | safety
+  final String? expires;
   final String userId;
   final String userName;
+  final String? authorFullName;
   final String? userAvatarUrl;
+  final String badgeType; // none | pro | club
   final String content;
   final String? mediaUrl;
+  final String? mediaCaption;
   final List<PostMedia> mediaItems;
   final String? spotId;
   final String? spotName;
   final String? kiteSessionId;
+  final ConditionReport? report;
+  final PostQuote? quote;
+  final PostSessionSummary? sessionSummary;
   int likesCount;
   int commentsCount;
+  int quotesCount;
   bool isLikedByCurrentUser;
+  bool isSavedByCurrentUser;
   final DateTime createdAtUtc;
 
   Post({
     required this.id,
+    this.kind = 'normal',
+    this.expires,
     required this.userId,
     required this.userName,
+    this.authorFullName,
     this.userAvatarUrl,
+    this.badgeType = 'none',
     required this.content,
     this.mediaUrl,
+    this.mediaCaption,
     this.mediaItems = const [],
     this.spotId,
     this.spotName,
     this.kiteSessionId,
+    this.report,
+    this.quote,
+    this.sessionSummary,
     required this.likesCount,
     required this.commentsCount,
+    this.quotesCount = 0,
     required this.isLikedByCurrentUser,
+    this.isSavedByCurrentUser = false,
     required this.createdAtUtc,
   });
+
+  String get displayAuthor =>
+      (authorFullName != null && authorFullName!.trim().isNotEmpty)
+          ? authorFullName!
+          : userName;
+
+  String get authorInitials {
+    final parts = displayAuthor.trim().split(RegExp(r'\s+'));
+    if (parts.length >= 2 && parts[0].isNotEmpty && parts[1].isNotEmpty) {
+      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+    }
+    if (displayAuthor.trim().isNotEmpty) {
+      return displayAuthor
+          .trim()
+          .substring(0, displayAuthor.trim().length >= 2 ? 2 : 1)
+          .toUpperCase();
+    }
+    return 'PZ';
+  }
 
   String? get primaryMediaUrl {
     if (mediaItems.isNotEmpty) return mediaItems.first.url;
@@ -537,11 +843,16 @@ class Post {
     final rawItems = json['mediaItems'] as List<dynamic>? ?? const [];
     return Post(
       id: (json['id'] ?? '').toString(),
+      kind: (json['kind'] as String?) ?? 'normal',
+      expires: json['expires'] as String?,
       userId: (json['userId'] ?? '').toString(),
       userName: (json['userName'] ?? 'Kiter').toString(),
+      authorFullName: json['authorFullName'] as String?,
       userAvatarUrl: json['userAvatarUrl'] as String?,
+      badgeType: (json['badgeType'] as String?) ?? 'none',
       content: (json['content'] ?? '').toString(),
       mediaUrl: json['mediaUrl'] as String?,
+      mediaCaption: json['mediaCaption'] as String?,
       mediaItems: rawItems
           .whereType<Map<String, dynamic>>()
           .map(PostMedia.fromJson)
@@ -551,7 +862,9 @@ class Post {
       kiteSessionId: json['kiteSessionId']?.toString(),
       likesCount: (json['likesCount'] as num?)?.toInt() ?? 0,
       commentsCount: (json['commentsCount'] as num?)?.toInt() ?? 0,
+      quotesCount: (json['quotesCount'] as num?)?.toInt() ?? 0,
       isLikedByCurrentUser: json['isLikedByCurrentUser'] as bool? ?? false,
+      isSavedByCurrentUser: json['isSavedByCurrentUser'] as bool? ?? false,
       createdAtUtc: _parseDateTime(json['createdAtUtc']),
     );
   }
@@ -562,8 +875,11 @@ class Comment {
   final String postId;
   final String userId;
   final String userName;
+  final String? authorFullName;
   final String? userAvatarUrl;
+  final String badgeType;
   final String content;
+  final Comment? followUp;
   final DateTime createdAtUtc;
 
   Comment({
@@ -571,10 +887,28 @@ class Comment {
     required this.postId,
     required this.userId,
     required this.userName,
+    this.authorFullName,
     this.userAvatarUrl,
+    this.badgeType = 'none',
     required this.content,
+    this.followUp,
     required this.createdAtUtc,
   });
+
+  String get displayAuthor =>
+      (authorFullName != null && authorFullName!.trim().isNotEmpty)
+          ? authorFullName!
+          : userName;
+
+  String get initials {
+    final parts = displayAuthor.trim().split(RegExp(r'\s+'));
+    if (parts.length >= 2 && parts[0].isNotEmpty && parts[1].isNotEmpty) {
+      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+    }
+    return displayAuthor.trim().isNotEmpty
+        ? displayAuthor.trim()[0].toUpperCase()
+        : 'K';
+  }
 
   factory Comment.fromJson(Map<String, dynamic> json) {
     return Comment(
@@ -582,7 +916,9 @@ class Comment {
       postId: (json['postId'] ?? '').toString(),
       userId: (json['userId'] ?? '').toString(),
       userName: (json['userName'] ?? 'Kiter').toString(),
+      authorFullName: json['authorFullName'] as String?,
       userAvatarUrl: json['userAvatarUrl'] as String?,
+      badgeType: (json['badgeType'] as String?) ?? 'none',
       content: (json['content'] ?? '').toString(),
       createdAtUtc: _parseDateTime(json['createdAtUtc']),
     );
@@ -854,6 +1190,8 @@ class MarketplaceListing {
   }) : createdAtUtc = createdAtUtc ?? DateTime.now();
 
   String? get primaryImageUrl => imageUrls.isNotEmpty ? imageUrls.first : null;
+  double get displayPriceEur =>
+      priceEur > 0 ? priceEur : (priceBgn / 1.95583).roundToDouble();
 
   factory MarketplaceListing.fromJson(Map<String, dynamic> json) {
     final priceBgn = (json['priceBgn'] as num?)?.toDouble() ?? 0.0;
