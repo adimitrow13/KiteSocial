@@ -1,9 +1,12 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
 
 /// Reactive application state shared across all PWRZONE screens.
 class AppState extends ChangeNotifier {
+  static const String _themePrefKey = 'pz_theme_mode';
+
   static final AppState _instance = AppState._internal();
   factory AppState() => _instance;
   AppState._internal() {
@@ -11,6 +14,33 @@ class AppState extends ChangeNotifier {
   }
 
   final ApiService _api = ApiService();
+
+  ThemeMode themeMode = ThemeMode.dark;
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    if (themeMode == mode) return;
+    themeMode = mode;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _themePrefKey,
+        mode == ThemeMode.light ? 'light' : 'dark',
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _loadThemePreference() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_themePrefKey);
+      if (saved == 'light') {
+        themeMode = ThemeMode.light;
+      } else if (saved == 'dark') {
+        themeMode = ThemeMode.dark;
+      }
+    } catch (_) {}
+  }
 
   User? get currentUser => _api.currentUser;
   bool get isAuthenticated => _api.isAuthenticated;
@@ -60,6 +90,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> bootstrap() async {
+    await _loadThemePreference();
     await _api.init();
     if (_api.isAuthenticated) {
       await refreshAll();

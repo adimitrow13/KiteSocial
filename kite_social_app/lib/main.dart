@@ -15,13 +15,21 @@ class PwrZoneApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'PWRZONE',
-      debugShowCheckedModeBanner: false,
-      theme: PwrZoneTheme.darkTheme,
-      home: AppState().isAuthenticated
-          ? const HomeScreen()
-          : const LoginScreen(),
+    final appState = AppState();
+    return ListenableBuilder(
+      listenable: appState,
+      builder: (context, _) {
+        return MaterialApp(
+          title: 'PWRZONE',
+          debugShowCheckedModeBanner: false,
+          theme: PwrZoneTheme.lightTheme,
+          darkTheme: PwrZoneTheme.darkTheme,
+          themeMode: appState.themeMode,
+          home: appState.isAuthenticated
+              ? const HomeScreen()
+              : const LoginScreen(),
+        );
+      },
     );
   }
 }
