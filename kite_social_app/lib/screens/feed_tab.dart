@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/pwrzone_theme.dart';
-import '../widgets/media_attach_dialog.dart';
+import '../utils/wind_math.dart';
+import '../widgets/apple_widgets.dart';
+import '../widgets/compose_sheet.dart';
 import '../widgets/pwrzone_widgets.dart';
 import 'comments_screen.dart';
+import 'listing_detail_screen.dart';
+import 'notifications_screen.dart';
 import 'public_profile_screen.dart';
 import 'spot_detail_screen.dart';
 
@@ -17,338 +21,286 @@ class FeedTab extends StatefulWidget {
 
 class _FeedTabState extends State<FeedTab> {
   final AppState _state = AppState();
-  final _postController = TextEditingController();
-  String? _selectedSpotId;
-  String? _attachedMediaUrl;
-  bool _isPublishing = false;
+  final ScrollController _scrollController = ScrollController();
+  bool _collapsedHeader = false;
+
+  static const List<({String key, String label})> _segTabs = [
+    (key: 'all', label: 'За теб'),
+    (key: 'spots', label: 'Моите спотове'),
+    (key: 'following', label: 'Следвани'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
 
   @override
   void dispose() {
-    _postController.dispose();
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
     super.dispose();
   }
 
-  Future<void> _publishPost() async {
-    final content = _postController.text.trim();
-    if (content.isEmpty || _isPublishing) return;
-
-    setState(() => _isPublishing = true);
-    try {
-      final mediaUrl = _attachedMediaUrl;
-      await _state.createPost(
-        content: content,
-        spotId: _selectedSpotId,
-        mediaUrl: mediaUrl,
-        mediaItems: mediaUrl != null && mediaUrl.isNotEmpty
-            ? [PostMedia(id: '', url: mediaUrl, mediaType: 'image', order: 0)]
-            : null,
-      );
-      _postController.clear();
-      if (mounted) {
-        setState(() {
-          _attachedMediaUrl = null;
-          _selectedSpotId = null;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Публикацията е споделена във фийда.')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString())),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isPublishing = false);
+  void _onScroll() {
+    final next = _scrollController.hasClients && _scrollController.offset > 24;
+    if (next != _collapsedHeader) {
+      setState(() => _collapsedHeader = next);
     }
   }
 
-  Future<void> _openSpotById(String spotId) async {
-    final matches = _state.spots.where((s) => s.id == spotId);
-    if (matches.isNotEmpty) {
-      Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => SpotDetailScreen(spot: matches.first)),
-      );
+  Spot? _resolveHomeSpot() {
+    if (_state.spots.isEmpty) return null;
+    final homeId = _state.currentUser?.homeSpotId;
+    if (homeId != null) {
+      final hit = _state.spots.where((s) => s.id == homeId).firstOrNull;
+      if (hit != null) return hit;
     }
+    return _state.spots.first;
   }
 
-  Future<void> _confirmDeletePost(Post post) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Изтриване на публикация'),
-        content: const Text('Сигурни ли сте, че искате да изтриете този пост?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Отказ'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: PwrZoneColors.errorRose,
-              foregroundColor: PwrZoneColors.textPrimary,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Изтрий'),
-          ),
-        ],
-      ),
+  String _compactHeaderTitle(Spot? home) {
+    if (home == null) return 'Фийд';
+    final w = _state.getCurrentWind(home);
+    if (w == null) return 'Фийд';
+    return '${home.shortName} · ${w.kts.round()} kts ${w.dir}';
+  }
+
+  void _openSpot(Spot spot) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => SpotDetailScreen(spot: spot)),
     );
-    if (confirm == true) {
-      try {
-        await _state.deletePost(post.id);
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(e.toString())),
-          );
-        }
+  }
+
+  void _openSpotById(String spotId) {
+    final sp = _state.spots.where((s) => s.id == spotId).firstOrNull;
+    if (sp != null) _openSpot(sp);
+  }
+
+  void _openQuoteTarget(PostQuote quote) {
+    if (quote.kind == 'listing') {
+      final item = _state.listings
+          .where((l) => l.id == quote.refId)
+          .firstOrNull ??
+          _state.listings.firstOrNull;
+      if (item != null) {
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => ListingDetailScreen(listing: item)),
+        );
       }
+      return;
+    }
+    if (quote.kind == 'announcement') {
+      _openSpotById(quote.refId);
+      return;
+    }
+    final targetPost = _state.feedPosts
+        .where((p) => p.id == quote.refId)
+        .firstOrNull;
+    if (targetPost != null) {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => CommentsScreen(post: targetPost)),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final pz = context.pz;
+
     return ListenableBuilder(
       listenable: _state,
       builder: (context, _) {
-        final currentUserId = _state.currentUser?.id;
-        final spots = _state.spots;
-        final validSelectedSpot =
-            _selectedSpotId != null && spots.any((s) => s.id == _selectedSpotId)
-            ? _selectedSpotId
-            : null;
+        final homeSpot = _resolveHomeSpot();
+        final pinned = _state.feedPosts
+            .where(
+              (p) =>
+                  p.kind == 'safety' && !_state.dismissedPinIds.contains(p.id),
+            )
+            .firstOrNull;
 
-        return RefreshIndicator(
-          onRefresh: () => _state.loadFeed(),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+        final filteredPosts = _state.feedPosts
+            .where((p) => pinned == null || p.id != pinned.id)
+            .toList();
+
+        final activeSegIdx = _segTabs
+            .indexWhere((t) => t.key == _state.feedScope)
+            .clamp(0, _segTabs.length - 1);
+
+        final unreadCount = _state.unreadNotificationsCount;
+
+        return SafeArea(
+          bottom: false,
+          child: Column(
             children: [
-              // Static wind forecast summary banner (no blinking/pulsing animations)
-              PwrCard(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                borderColor: PwrZoneColors.primaryCyan.withValues(alpha: 0.4),
+              // Collapsing Apple Frosted Header
+              FrostedBar(
+                backgroundColor: pz.glassBg,
+                border: Border(
+                  bottom: BorderSide(color: pz.hairline, width: 0.5),
+                ),
+                padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
                 child: Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: PwrZoneColors.verifiedEmerald.withValues(
-                          alpha: 0.16,
-                        ),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        Icons.air,
-                        color: PwrZoneColors.verifiedEmerald,
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 7,
-                                height: 7,
-                                decoration: const BoxDecoration(
-                                  color: PwrZoneColors.verifiedEmerald,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              const Text(
-                                'АКТИВЕН ВЯТЪР В РЕГИОНА',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.6,
-                                  color: PwrZoneColors.verifiedEmerald,
-                                ),
-                              ),
-                            ],
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 160),
+                        opacity: _collapsedHeader ? 1.0 : 0.0,
+                        child: Text(
+                          _compactHeaderTitle(homeSpot),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: pz.text,
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            spots.isNotEmpty
-                                ? 'Следете спотовете (${spots.length} активни локации) за актуални отчети и сесии.'
-                                : 'Споделете вятърни условия от вашия спот днес.',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: PwrZoneColors.textSecondary,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // Composer card
-              PwrCard(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextField(
-                      controller: _postController,
-                      maxLines: 2,
-                      minLines: 1,
-                      decoration: const InputDecoration(
-                        hintText: 'Споделете как духа вятърът днес...',
-                        prefixIcon: Icon(Icons.edit_outlined),
+                    // Compose (+) Pill
+                    InkWell(
+                      onTap: () => showComposeSheet(context),
+                      borderRadius: BorderRadius.circular(999),
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: pz.accentSoft,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.add_rounded,
+                          size: 20,
+                          color: pz.accent,
+                        ),
                       ),
                     ),
-                    if (_attachedMediaUrl != null &&
-                        _attachedMediaUrl!.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.image_outlined,
-                            size: 16,
-                            color: PwrZoneColors.primaryCyan,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              _attachedMediaUrl!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: PwrZoneColors.primaryCyan,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.close, size: 16),
-                            onPressed: () =>
-                                setState(() => _attachedMediaUrl = null),
-                          ),
-                        ],
+                    const SizedBox(width: 8),
+                    // Notifications bell
+                    InkWell(
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const NotificationsScreen(),
+                        ),
                       ),
-                    ],
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<String?>(
-                            initialValue: validSelectedSpot,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              isDense: true,
-                              contentPadding: EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 10,
-                              ),
-                              hintText: 'Спот (по избор)',
-                              prefixIcon: Icon(Icons.place_outlined, size: 18),
+                      borderRadius: BorderRadius.circular(999),
+                      child: SizedBox(
+                        width: 34,
+                        height: 34,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          alignment: Alignment.center,
+                          children: [
+                            Icon(
+                              Icons.notifications_none_rounded,
+                              size: 22,
+                              color: pz.text,
                             ),
-                            items: [
-                              const DropdownMenuItem<String?>(
-                                value: null,
-                                child: Text('Без избран спот'),
-                              ),
-                              ...spots.map(
-                                (s) => DropdownMenuItem<String?>(
-                                  value: s.id,
+                            if (unreadCount > 0)
+                              Positioned(
+                                right: 2,
+                                top: 2,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: pz.red,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  constraints: const BoxConstraints(
+                                    minWidth: 15,
+                                  ),
                                   child: Text(
-                                    s.name,
-                                    overflow: TextOverflow.ellipsis,
+                                    unreadCount > 9 ? '9+' : '$unreadCount',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ],
-                            onChanged: (val) =>
-                                setState(() => _selectedSpotId = val),
-                          ),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                        IconButton(
-                          tooltip: 'Прикачи снимка / Presign URL',
-                          style: IconButton.styleFrom(
-                            backgroundColor: PwrZoneColors.surfaceElevated,
-                          ),
-                          onPressed: () async {
-                            final url = await showMediaAttachDialog(
-                              context,
-                              initialUrl: _attachedMediaUrl,
-                              category: 'posts',
-                            );
-                            if (url != null && url.isNotEmpty) {
-                              setState(() => _attachedMediaUrl = url);
-                            }
-                          },
-                          icon: const Icon(
-                            Icons.add_photo_alternate_outlined,
-                            color: PwrZoneColors.primaryCyan,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        ElevatedButton.icon(
-                          onPressed: _isPublishing ? null : _publishPost,
-                          icon: _isPublishing
-                              ? const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: PwrZoneColors.scaffoldBg,
-                                  ),
-                                )
-                              : const Icon(Icons.send, size: 16),
-                          label: const Text('Публикувай'),
-                        ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
-
-              // Scope Filter Chips
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _scopeChip('Всички', 'all'),
-                    const SizedBox(width: 8),
-                    _scopeChip('Следвани', 'following'),
-                    const SizedBox(width: 8),
-                    _scopeChip('Със сесии', 'sessions'),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              if (_state.isLoadingFeed && _state.feedPosts.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 40),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (_state.feedError != null && _state.feedPosts.isEmpty)
-                StatusBanner(message: _state.feedError!)
-              else if (_state.feedPosts.isEmpty)
-                const EmptyStateView(
-                  icon: Icons.dynamic_feed_outlined,
-                  title: 'Няма намерени публикации',
-                  subtitle:
-                      'Бъдете първият, който ще сподели условията от водата.',
-                )
-              else
-                ..._state.feedPosts.map(
-                  (post) => Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: _buildPostCard(post, currentUserId),
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: () async {
+                    await _state.refreshVtmisStations();
+                    await _state.loadFeed();
+                  },
+                  child: ListView(
+                    controller: _scrollController,
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                    children: [
+                      Text(
+                        'Фийд',
+                        style: TextStyle(
+                          fontSize: 32,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.6,
+                          color: pz.text,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      if (homeSpot != null) ...[
+                        _buildConditionsHero(homeSpot),
+                        const SizedBox(height: 16),
+                      ],
+                      _buildOnWaterStrip(),
+                      if (pinned != null) ...[
+                        const SizedBox(height: 14),
+                        _buildPinnedSafetyBanner(pinned),
+                      ],
+                      const SizedBox(height: 14),
+                      AppleSegmentedControl(
+                        options: _segTabs.map((t) => t.label).toList(),
+                        activeIndex: activeSegIdx,
+                        onChanged: (idx) =>
+                            _state.loadFeed(scope: _segTabs[idx].key),
+                      ),
+                      const SizedBox(height: 14),
+                      if (_state.isLoadingFeed && filteredPosts.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 40),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (filteredPosts.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(28),
+                          decoration: BoxDecoration(
+                            color: pz.card,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            _state.feedScope == 'spots'
+                                ? 'Няма публикации от любимите ти спотове. Добави спотове със звездичка.'
+                                : 'Няма публикации в този филтър.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: pz.textSecondary,
+                            ),
+                          ),
+                        )
+                      else
+                        for (final post in filteredPosts) ...[
+                          _buildPostCard(post),
+                          const SizedBox(height: 14),
+                        ],
+                    ],
                   ),
                 ),
+              ),
             ],
           ),
         );
@@ -356,24 +308,461 @@ class _FeedTabState extends State<FeedTab> {
     );
   }
 
-  Widget _scopeChip(String label, String scopeValue) {
-    final selected = _state.feedScope == scopeValue;
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      onSelected: (_) => _state.loadFeed(scope: scopeValue),
+  Widget _buildConditionsHero(Spot spot) {
+    final pz = context.pz;
+    final w = _state.getCurrentWind(spot);
+    if (w == null) return const SizedBox.shrink();
+
+    final v = _state.getVtmisForSpot(spot);
+    final fit = _state.computeSpotKiteFit(spot);
+    final off = _state.isSpotOffshore(spot) == true;
+    final col = windColor(w.kts, pz.brightness);
+    final forecast = _state.getForecastForSpot(spot);
+    final slots = forecast.days.isNotEmpty ? forecast.days.first.slots : const <HourlyWindSlot>[];
+
+    final nowHour = DateTime.now().hour;
+    var curIdx = -1;
+    for (var i = 0; i < slots.length; i++) {
+      final h = int.tryParse(slots[i].hourLabel.replaceAll(RegExp(r'[^0-9]'), ''));
+      if (h != null && h <= nowHour && nowHour < h + 2) {
+        curIdx = i;
+      }
+    }
+    final maxK = slots.fold<int>(
+      30,
+      (prev, s) => s.kts > prev ? s.kts : prev,
+    );
+
+    return GestureDetector(
+      onTap: () => _openSpot(spot),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: pz.card,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: pz.hairline, width: 0.5),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    spot.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: pz.text,
+                    ),
+                  ),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (v != null) ...[
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: pz.green,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'VTMIS · ${v.updatedAt}',
+                        style: TextStyle(fontSize: 12, color: pz.textSecondary),
+                      ),
+                    ] else
+                      Text(
+                        'Прогноза',
+                        style: TextStyle(fontSize: 12, color: pz.textSecondary),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${w.kts.round()}',
+                      style: TextStyle(
+                        fontSize: 52,
+                        fontWeight: FontWeight.w700,
+                        height: 0.9,
+                        letterSpacing: -1,
+                        color: col,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              WindDirectionArrow(
+                                flowDeg: w.deg,
+                                color: col,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'kts ${w.dir}',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: pz.text,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Text(
+                            v != null
+                                ? 'пориви ${v.gustKts.round()} kts'
+                                : spot.waterTypeDisplay,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: pz.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (fit != null && fit.score > 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: windSoftBg(w.kts, pz.brightness),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          'Вземи',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: pz.textSecondary,
+                          ),
+                        ),
+                        Text(
+                          '${fit.pickKite}-ката',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            height: 1.15,
+                            color: pz.text,
+                          ),
+                        ),
+                        Text(
+                          fit.label,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: col,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+            if (slots.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: List.generate(slots.length, (i) {
+                  final s = slots[i];
+                  final sCol = windColor(s.kts.toDouble(), pz.brightness);
+                  final isNow = i == curIdx;
+                  final ratio = (s.kts / maxK).clamp(0.14, 1.0);
+                  return Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: Column(
+                        children: [
+                          Text(
+                            '${s.kts}',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: sCol,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          SizedBox(
+                            height: 32,
+                            child: Align(
+                              alignment: Alignment.bottomCenter,
+                              child: Container(
+                                height: 32 * ratio,
+                                width: double.infinity,
+                                decoration: BoxDecoration(
+                                  color: sCol.withValues(
+                                    alpha: curIdx == -1 || isNow ? 1.0 : 0.45,
+                                  ),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            isNow ? 'Сега' : s.hourLabel,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight:
+                                  isNow ? FontWeight.w700 : FontWeight.w500,
+                              color: isNow ? pz.text : pz.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ],
+            if (off) ...[
+              const SizedBox(height: 12),
+              OffshoreWarningBanner(
+                currentDir: w.dir,
+                allowedDirs: WindMath.parseAllowedDirs(
+                  spot.bestWindDirections ?? '',
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _buildPostCard(Post post, String? currentUserId) {
-    final isOwnPost = currentUserId != null && post.userId == currentUserId;
-    final mediaUrl = post.primaryMediaUrl;
+  Widget _buildOnWaterStrip() {
+    final pz = context.pz;
+    final activeSpots = _state.spots
+        .where((s) => s.onWater > 0)
+        .toList()
+      ..sort((a, b) => b.onWater.compareTo(a.onWater));
+    final topSpots = activeSpots.take(8).toList();
+    if (topSpots.isEmpty) return const SizedBox.shrink();
 
-    return PwrCard(
+    final totalRiders = _state.spots.fold<int>(0, (sum, s) => sum + s.onWater);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'СЕГА НА ВОДА',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.5,
+                  color: pz.textSecondary,
+                ),
+              ),
+              Text(
+                '$totalRiders души общо',
+                style: TextStyle(fontSize: 11, color: pz.textMuted),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 78,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: topSpots.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (context, index) {
+              final s = topSpots[index];
+              final w = _state.getCurrentWind(s);
+              final col = w != null
+                  ? windColor(w.kts, pz.brightness)
+                  : pz.textMuted;
+
+              return GestureDetector(
+                onTap: () => _openSpot(s),
+                child: SizedBox(
+                  width: 62,
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 56,
+                        height: 56,
+                        padding: const EdgeInsets.all(2.5),
+                        decoration: BoxDecoration(
+                          color: col,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: pz.card,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                '${s.onWater}',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.0,
+                                  color: pz.text,
+                                ),
+                              ),
+                              if (w != null)
+                                Text(
+                                  '${w.kts.round()} kts',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w600,
+                                    color: col,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        s.shortName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: pz.text,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPinnedSafetyBanner(Post pinned) {
+    final pz = context.pz;
+    return Container(
       padding: const EdgeInsets.all(14),
-      child: Column(
+      decoration: BoxDecoration(
+        color: pz.goldSoft,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: pz.gold,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.support_rounded,
+              size: 18,
+              color: Colors.black,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: GestureDetector(
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => CommentsScreen(post: pinned)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    pinned.expires != null
+                        ? 'Важно от клуба · до ${pinned.expires} ч.'
+                        : 'Важно от клуба',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: pz.gold,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    pinned.content,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.35,
+                      color: pz.text,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${pinned.displayAuthor} · ${pinned.commentsCount} отговора',
+                    style: TextStyle(fontSize: 11, color: pz.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Скрий обявата',
+            onPressed: () {
+              _state.dismissPin(pinned.id);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Скрито до края на деня')),
+              );
+            },
+            icon: Icon(Icons.close_rounded, size: 18, color: pz.textSecondary),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPostCard(Post post) {
+    final pz = context.pz;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: pz.card,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: pz.hairline, width: 0.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Author header
           Row(
             children: [
               GestureDetector(
@@ -382,29 +771,68 @@ class _FeedTabState extends State<FeedTab> {
                     builder: (_) => PublicProfileScreen(userId: post.userId),
                   ),
                 ),
-                child: Row(
+                child: RoleAvatar(
+                  initials: post.authorInitials,
+                  badgeType: post.badgeType,
+                  size: 36,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    UserAvatar(
-                      avatarUrl: post.userAvatarUrl,
-                      fallbackName: post.userName,
-                      radius: 19,
-                    ),
-                    const SizedBox(width: 10),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          post.userName,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                          ),
+                    GestureDetector(
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              PublicProfileScreen(userId: post.userId),
                         ),
+                      ),
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              post.displayAuthor,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: pz.text,
+                              ),
+                            ),
+                          ),
+                          if (post.badgeType != 'none') ...[
+                            const SizedBox(width: 5),
+                            RoleBadge(badgeType: post.badgeType),
+                          ],
+                        ],
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        if (post.spotId != null && post.spotName != null) ...[
+                          GestureDetector(
+                            onTap: () => _openSpotById(post.spotId!),
+                            child: Text(
+                              post.spotName!,
+                              style: TextStyle(fontSize: 12, color: pz.accent),
+                            ),
+                          ),
+                          Text(
+                            ' · ',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: pz.textSecondary,
+                            ),
+                          ),
+                        ],
                         Text(
                           PwrDateUtils.relativeTime(post.createdAtUtc),
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: PwrZoneColors.textSubtle,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: pz.textSecondary,
                           ),
                         ),
                       ],
@@ -412,142 +840,121 @@ class _FeedTabState extends State<FeedTab> {
                   ],
                 ),
               ),
-              const Spacer(),
-              if (post.spotName != null)
-                GestureDetector(
-                  onTap: post.spotId != null
-                      ? () => _openSpotById(post.spotId!)
-                      : null,
-                  child: VerifiedClubBadge(
-                    label: post.spotName!,
-                    color: PwrZoneColors.primaryCyan,
-                    icon: Icons.place_outlined,
-                  ),
-                ),
-              if (isOwnPost) ...[
-                const SizedBox(width: 4),
-                IconButton(
-                  tooltip: 'Изтрий публикация',
-                  icon: const Icon(
-                    Icons.delete_outline,
-                    size: 19,
-                    color: PwrZoneColors.errorRose,
-                  ),
-                  onPressed: () => _confirmDeletePost(post),
-                ),
-              ],
             ],
           ),
           const SizedBox(height: 10),
-          Text(
-            post.content,
-            style: const TextStyle(
-              fontSize: 14,
-              height: 1.4,
-              color: PwrZoneColors.textPrimary,
+          // Body + optional telemetry/report/media (taps open Connected Thread)
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => CommentsScreen(post: post)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  post.content,
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.45,
+                    color: pz.text,
+                  ),
+                ),
+                if (post.report != null) ...[
+                  const SizedBox(height: 10),
+                  _buildReportBlock(post.report!),
+                ],
+                if (post.sessionSummary != null) ...[
+                  const SizedBox(height: 10),
+                  _buildSessionBlock(post.sessionSummary!),
+                ],
+                if (post.primaryMediaUrl != null ||
+                    post.mediaCaption != null) ...[
+                  const SizedBox(height: 10),
+                  _buildMediaBlock(post),
+                ],
+              ],
             ),
           ),
-          if (post.kiteSessionId != null) ...[
+          if (post.quote != null) ...[
             const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: PwrZoneColors.clubGold.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: PwrZoneColors.clubGold.withValues(alpha: 0.35),
-                ),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
+            _buildQuoteEmbed(post.quote!),
+          ],
+          const SizedBox(height: 12),
+          // 4-action bar: Like, Reply, Quote, Save
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
                 children: [
-                  Icon(
-                    Icons.kitesurfing,
-                    size: 16,
-                    color: PwrZoneColors.clubGold,
+                  _ActionCounterButton(
+                    icon: post.isLikedByCurrentUser
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    color: post.isLikedByCurrentUser
+                        ? pz.red
+                        : pz.textSecondary,
+                    count: post.likesCount,
+                    tooltip: 'Харесай',
+                    onTap: () => _state.toggleLike(post.id),
                   ),
-                  SizedBox(width: 8),
-                  Text(
-                    'Прикачена кайт сесия',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: PwrZoneColors.clubGold,
+                  const SizedBox(width: 18),
+                  _ActionCounterButton(
+                    icon: Icons.chat_bubble_outline_rounded,
+                    color: pz.textSecondary,
+                    count: post.commentsCount,
+                    tooltip: 'Отговори',
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => CommentsScreen(post: post),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 18),
+                  _ActionCounterButton(
+                    icon: Icons.format_quote_rounded,
+                    color: pz.textSecondary,
+                    count: post.quotesCount,
+                    tooltip: 'Цитирай',
+                    onTap: () => showQuoteSheet(
+                      context,
+                      PostQuote(
+                        kind: 'post',
+                        refId: post.id,
+                        author: post.displayAuthor,
+                        badgeType: post.badgeType,
+                        title:
+                            '${post.spotName != null ? '${post.spotName} · ' : ''}${PwrDateUtils.relativeTime(post.createdAtUtc)}',
+                        meta: post.content,
+                      ),
                     ),
                   ),
                 ],
               ),
-            ),
-          ],
-          if (mediaUrl != null) ...[
-            const SizedBox(height: 10),
-            PwrMediaPreview(url: mediaUrl),
-          ],
-          const SizedBox(height: 10),
-          const Divider(),
-          const SizedBox(height: 4),
-          Row(
-            children: [
               InkWell(
+                onTap: () {
+                  _state.toggleSavePost(post.id);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        post.isSavedByCurrentUser
+                            ? 'Постът е запазен'
+                            : 'Премахнат от запазени',
+                      ),
+                    ),
+                  );
+                },
                 borderRadius: BorderRadius.circular(8),
-                onTap: () => _state.toggleLike(post.id),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        post.isLikedByCurrentUser
-                            ? Icons.favorite
-                            : Icons.favorite_border,
-                        size: 20,
-                        color: post.isLikedByCurrentUser
-                            ? PwrZoneColors.errorRose
-                            : PwrZoneColors.textMuted,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '${post.likesCount}',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: post.isLikedByCurrentUser
-                              ? PwrZoneColors.errorRose
-                              : PwrZoneColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => CommentsScreen(post: post)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.chat_bubble_outline,
-                        size: 19,
-                        color: PwrZoneColors.textMuted,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '${post.commentsCount} коментара',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: PwrZoneColors.textSecondary,
-                        ),
-                      ),
-                    ],
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    post.isSavedByCurrentUser
+                        ? Icons.bookmark_rounded
+                        : Icons.bookmark_border_rounded,
+                    size: 19,
+                    color: post.isSavedByCurrentUser
+                        ? pz.accent
+                        : pz.textSecondary,
                   ),
                 ),
               ),
@@ -557,4 +964,447 @@ class _FeedTabState extends State<FeedTab> {
       ),
     );
   }
+
+  Widget _buildReportBlock(ConditionReport r) {
+    final pz = context.pz;
+    final stale = r.isStale;
+    final col = stale
+        ? pz.textSecondary
+        : windColor(r.kts.toDouble(), pz.brightness);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Opacity(
+          opacity: stale ? 0.6 : 1.0,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: pz.bg,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      '${r.kts}',
+                      style: TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w700,
+                        height: 1.0,
+                        color: col,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            WindDirectionArrow(
+                              flowDeg: r.flowDeg,
+                              color: col,
+                              size: 14,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'kts ${r.dir}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: pz.text,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          'вълна ${r.wave} м',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: pz.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      'Доклад',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: pz.text,
+                      ),
+                    ),
+                    Text(
+                      WindMath.formatAgeMinutes(r.ageMin),
+                      style: TextStyle(fontSize: 11, color: pz.textSecondary),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (stale) ...[
+          const SizedBox(height: 6),
+          Text(
+            'Замерено ${WindMath.formatAgeMinutes(r.ageMin)} — условията може вече да са други.',
+            style: TextStyle(fontSize: 11, color: pz.textMuted),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildSessionBlock(PostSessionSummary s) {
+    final pz = context.pz;
+    final col = s.windKnots != null
+        ? windColor(s.windKnots!, pz.brightness)
+        : pz.textMuted;
+
+    Widget stat(String label, String value, {Color? valueColor}) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 10, color: pz.textSecondary),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: valueColor ?? pz.text,
+            ),
+          ),
+        ],
+      );
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        color: pz.bg,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(width: 6, color: col),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.bolt_rounded,
+                            size: 14,
+                            color: pz.textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Сесия · ${s.boardLabel}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: pz.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: stat(
+                              'Вятър',
+                              s.windKnots != null
+                                  ? '${s.windKnots!.round()} kts'
+                                  : '—',
+                              valueColor: s.windKnots != null ? col : null,
+                            ),
+                          ),
+                          Expanded(
+                            child: stat('Време', '${s.durationMinutes} мин'),
+                          ),
+                          Expanded(
+                            child: stat('Крило', '${s.kiteSize.round()} m²'),
+                          ),
+                          Expanded(
+                            child: stat(
+                              'Скок',
+                              s.jumpHeightMeters != null
+                                  ? '${s.jumpHeightMeters!.toStringAsFixed(1)} m'
+                                  : '—',
+                              valueColor: s.jumpHeightMeters != null
+                                  ? pz.gold
+                                  : null,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMediaBlock(Post post) {
+    final url = post.primaryMediaUrl;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: AspectRatio(
+        aspectRatio: 4 / 5,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (url != null)
+              Image.network(
+                url,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const _KitePhotoPlaceholder(),
+              )
+            else
+              const _KitePhotoPlaceholder(),
+            if (post.mediaCaption != null)
+              Positioned(
+                left: 12,
+                bottom: 12,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    post.mediaCaption!,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            Positioned(
+              right: 12,
+              top: 12,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.42),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Text(
+                  'Снимка 4:5',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQuoteEmbed(PostQuote q) {
+    final pz = context.pz;
+    return GestureDetector(
+      onTap: () => _openQuoteTarget(q),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: pz.bg,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(
+                  q.author,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: pz.text,
+                  ),
+                ),
+                if (q.badgeType != 'none') ...[
+                  const SizedBox(width: 5),
+                  RoleBadge(badgeType: q.badgeType, size: 14),
+                ],
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              q.title,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: q.kind == 'listing' ? pz.accent : pz.text,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              q.meta,
+              style: TextStyle(fontSize: 12, color: pz.textSecondary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ActionCounterButton extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final int count;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _ActionCounterButton({
+    required this.icon,
+    required this.color,
+    required this.count,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 18, color: color),
+            if (count > 0) ...[
+              const SizedBox(width: 5),
+              Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: color,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _KitePhotoPlaceholder extends StatelessWidget {
+  const _KitePhotoPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF7FD3FF), Color(0xFF2A8BFF), Color(0xFF00315F)],
+        ),
+      ),
+      child: CustomPaint(painter: _KiteScenePainter()),
+    );
+  }
+}
+
+class _KiteScenePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    final kitePaint = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6
+      ..strokeCap = StrokeCap.round;
+
+    final kitePath = Path()
+      ..moveTo(w * 0.30, h * 0.26)
+      ..quadraticBezierTo(w * 0.50, h * 0.14, w * 0.70, h * 0.26);
+    canvas.drawPath(kitePath, kitePaint);
+
+    final linePaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.75)
+      ..strokeWidth = 0.9;
+    canvas.drawLine(
+      Offset(w * 0.30, h * 0.26),
+      Offset(w * 0.52, h * 0.67),
+      linePaint,
+    );
+    canvas.drawLine(
+      Offset(w * 0.70, h * 0.26),
+      Offset(w * 0.52, h * 0.67),
+      linePaint,
+    );
+    canvas.drawCircle(
+      Offset(w * 0.52, h * 0.68),
+      4,
+      Paint()..color = Colors.white,
+    );
+
+    final wave1 = Path()
+      ..moveTo(0, h * 0.78)
+      ..quadraticBezierTo(w * 0.25, h * 0.73, w * 0.50, h * 0.78)
+      ..quadraticBezierTo(w * 0.75, h * 0.83, w, h * 0.78)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+    canvas.drawPath(
+      wave1,
+      Paint()..color = const Color(0xFF00284D).withValues(alpha: 0.55),
+    );
+
+    final wave2 = Path()
+      ..moveTo(0, h * 0.86)
+      ..quadraticBezierTo(w * 0.25, h * 0.81, w * 0.50, h * 0.86)
+      ..quadraticBezierTo(w * 0.75, h * 0.91, w, h * 0.86)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+    canvas.drawPath(
+      wave2,
+      Paint()..color = const Color(0xFF001A33).withValues(alpha: 0.65),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

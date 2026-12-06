@@ -1,12 +1,8 @@
 import 'package:flutter/material.dart';
-import '../state/app_state.dart';
 import '../theme/pwrzone_theme.dart';
-import '../widgets/pwrzone_widgets.dart';
+import '../widgets/apple_widgets.dart';
 import 'feed_tab.dart';
-import 'log_session_tab.dart';
-import 'login_screen.dart';
 import 'market_tab.dart';
-import 'notifications_screen.dart';
 import 'profile_tab.dart';
 import 'spots_tab.dart';
 
@@ -18,133 +14,107 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final AppState _state = AppState();
   int _currentIndex = 0;
 
   @override
   Widget build(BuildContext context) {
-    final pages = <Widget>[
-      const FeedTab(),
-      const SpotsTab(),
-      LogSessionTab(onSessionSaved: () => setState(() => _currentIndex = 0)),
-      const MarketTab(),
-      const ProfileTab(),
+    final pz = context.pz;
+    const pages = <Widget>[
+      FeedTab(),
+      SpotsTab(),
+      MarketTab(),
+      ProfileTab(),
     ];
 
-    return ListenableBuilder(
-      listenable: _state,
-      builder: (context, _) {
-        final unreadCount = _state.unreadNotificationsCount;
-        return Scaffold(
-          appBar: AppBar(
-            title: const PwrZoneBrandMark(fontSize: 18),
-            bottom: const PreferredSize(
-              preferredSize: Size.fromHeight(1),
-              child: Divider(height: 1),
-            ),
-            actions: [
-              if (_state.isDemoMode)
-                const Padding(
-                  padding: EdgeInsets.only(right: 4),
-                  child: VerifiedClubBadge(
-                    label: 'ДЕМО',
-                    color: PwrZoneColors.clubGold,
-                    icon: Icons.offline_bolt_outlined,
-                  ),
-                ),
-              IconButton(
-                tooltip: 'Известия',
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const NotificationsScreen(),
-                  ),
-                ),
-                icon: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    const Icon(Icons.notifications_outlined),
-                    if (unreadCount > 0)
-                      Positioned(
-                        right: -5,
-                        top: -4,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: PwrZoneColors.errorRose,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          constraints: const BoxConstraints(minWidth: 16),
-                          child: Text(
-                            unreadCount > 99 ? '99+' : '$unreadCount',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: PwrZoneColors.textPrimary,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: 'Изход',
-                icon: const Icon(Icons.logout),
-                onPressed: () async {
-                  await _state.logout();
-                  if (context.mounted) {
-                    Navigator.of(context).pushReplacement(
-                      MaterialPageRoute(builder: (_) => const LoginScreen()),
-                    );
-                  }
-                },
-              ),
-            ],
-          ),
-          body: IndexedStack(index: _currentIndex, children: pages),
-          bottomNavigationBar: Container(
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: PwrZoneColors.border)),
-            ),
-            child: NavigationBar(
-              selectedIndex: _currentIndex,
-              onDestinationSelected: (idx) =>
-                  setState(() => _currentIndex = idx),
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.dynamic_feed_outlined),
-                  selectedIcon: Icon(Icons.dynamic_feed),
+    return Scaffold(
+      backgroundColor: pz.bg,
+      body: IndexedStack(index: _currentIndex, children: pages),
+      bottomNavigationBar: FrostedBar(
+        backgroundColor: pz.glassNav,
+        border: Border(top: BorderSide(color: pz.hairline, width: 0.5)),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 60,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _NavTabItem(
+                  icon: Icons.bolt_outlined,
+                  selectedIcon: Icons.bolt_rounded,
                   label: 'Фийд',
+                  selected: _currentIndex == 0,
+                  onTap: () => setState(() => _currentIndex = 0),
                 ),
-                NavigationDestination(
-                  icon: Icon(Icons.place_outlined),
-                  selectedIcon: Icon(Icons.place),
+                _NavTabItem(
+                  icon: Icons.place_outlined,
+                  selectedIcon: Icons.place_rounded,
                   label: 'Спотове',
+                  selected: _currentIndex == 1,
+                  onTap: () => setState(() => _currentIndex = 1),
                 ),
-                NavigationDestination(
-                  icon: Icon(Icons.add_circle_outline),
-                  selectedIcon: Icon(Icons.add_circle),
-                  label: 'Сесия',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.storefront_outlined),
-                  selectedIcon: Icon(Icons.storefront),
+                _NavTabItem(
+                  icon: Icons.storefront_outlined,
+                  selectedIcon: Icons.storefront_rounded,
                   label: 'Пазар',
+                  selected: _currentIndex == 2,
+                  onTap: () => setState(() => _currentIndex = 2),
                 ),
-                NavigationDestination(
-                  icon: Icon(Icons.person_outline),
-                  selectedIcon: Icon(Icons.person),
+                _NavTabItem(
+                  icon: Icons.person_outline_rounded,
+                  selectedIcon: Icons.person_rounded,
                   label: 'Профил',
+                  selected: _currentIndex == 3,
+                  onTap: () => setState(() => _currentIndex = 3),
                 ),
               ],
             ),
           ),
-        );
-      },
+        ),
+      ),
+    );
+  }
+}
+
+class _NavTabItem extends StatelessWidget {
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _NavTabItem({
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final pz = context.pz;
+    final color = selected ? pz.accent : pz.textSecondary;
+
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(selected ? selectedIcon : icon, size: 22, color: color),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

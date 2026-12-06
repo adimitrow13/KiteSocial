@@ -43,7 +43,7 @@ void main() {
     expect(find.widgetWithText(ElevatedButton, 'Регистрация'), findsOneWidget);
   });
 
-  testWidgets('HomeScreen renders all 5 bottom navigation destinations',
+  testWidgets('HomeScreen renders all 4 Apple bottom navigation destinations',
       (WidgetTester tester) async {
     await AppState().enterDemoMode();
 
@@ -55,19 +55,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Фийд'), findsOneWidget);
+    expect(find.text('Фийд'), findsAtLeastNWidgets(1));
     expect(find.text('Спотове'), findsOneWidget);
-    expect(find.text('Сесия'), findsOneWidget);
     expect(find.text('Пазар'), findsOneWidget);
     expect(find.text('Профил'), findsOneWidget);
 
     await tester.tap(find.text('Спотове'));
     await tester.pumpAndSettle();
     expect(find.text('Общност: България'), findsOneWidget);
-
-    await tester.tap(find.text('Сесия'));
-    await tester.pumpAndSettle();
-    expect(find.text('Запиши кайт сесия'), findsOneWidget);
 
     await tester.tap(find.text('Пазар'));
     await tester.pumpAndSettle();
