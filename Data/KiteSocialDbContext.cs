@@ -43,9 +43,12 @@ public partial class KiteSocialDbContext : IdentityDbContext<ApplicationUser, Id
         builder.Entity<Spot>(b =>
         {
             b.Property(s => s.Name).IsRequired().HasMaxLength(150);
+            b.Property(s => s.ShortName).HasMaxLength(80);
             b.Property(s => s.Country).IsRequired().HasMaxLength(100);
             b.Property(s => s.Region).HasMaxLength(100);
             b.Property(s => s.BestWindDirections).HasMaxLength(100);
+            b.Property(s => s.SportsCsv).IsRequired().HasMaxLength(200).HasDefaultValue("Кайт");
+            b.Property(s => s.VtmisStationId).HasMaxLength(50);
 
             b.HasOne(s => s.CreatedBy)
                 .WithMany()

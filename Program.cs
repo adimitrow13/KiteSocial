@@ -150,13 +150,14 @@ builder.Services.AddCommunityServices();
 
 var app = builder.Build();
 
-// Auto-apply database migrations on startup for relational providers
+// Auto-apply database migrations and idempotent spot seeding on startup for relational providers
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<KiteSocialDbContext>();
     if (db.Database.IsRelational())
     {
         db.Database.Migrate();
+        await BulgarianSpotSeeder.SeedAsync(db);
     }
 }
 

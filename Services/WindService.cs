@@ -400,6 +400,13 @@ public class WindService : IWindService
         }
 
         var stations = GetOrSeedStations();
+        if (!string.IsNullOrWhiteSpace(spot.VtmisStationId))
+        {
+            var explicitStation = stations.FirstOrDefault(
+                s => s.Id.Equals(spot.VtmisStationId, StringComparison.OrdinalIgnoreCase));
+            return explicitStation is null ? null : CloneStation(explicitStation);
+        }
+
         if (spot.Latitude == 0 && spot.Longitude == 0)
         {
             return null;

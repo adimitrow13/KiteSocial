@@ -16,7 +16,14 @@ public class SpotService : ISpotService
         _context = context;
     }
 
-    public async Task<IEnumerable<SpotDto>> GetAllSpotsAsync(string? search, string? country, WaterType? waterType)
+    public Task<IEnumerable<SpotDto>> GetAllSpotsAsync(string? search, string? country, WaterType? waterType) =>
+        GetAllSpotsAsync(search, country, waterType, null);
+
+    public async Task<IEnumerable<SpotDto>> GetAllSpotsAsync(
+        string? search,
+        string? country,
+        WaterType? waterType,
+        string? sport)
     {
         var query = _context.Spots
             .Include(s => s.CreatedBy)
@@ -28,11 +35,12 @@ public class SpotService : ISpotService
         {
             var searchLower = search.Trim().ToLower();
             query = query.Where(s => s.Name.ToLower().Contains(searchLower)
+                                  || (s.ShortName != null && s.ShortName.ToLower().Contains(searchLower))
                                   || s.Country.ToLower().Contains(searchLower)
                                   || (s.Region != null && s.Region.ToLower().Contains(searchLower)));
         }
 
-        if (!string.IsNullOrWhiteSpace(country))
+        if (!string.IsNullOrWhiteSpace(country) && !country.Trim().Equals("Всички", StringComparison.OrdinalIgnoreCase))
         {
             query = query.Where(s => s.Country.ToLower() == country.Trim().ToLower());
         }
@@ -42,26 +50,20 @@ public class SpotService : ISpotService
             query = query.Where(s => s.WaterType == waterType.Value);
         }
 
-        return await query
+        var spots = await query
             .OrderBy(s => s.Name)
-            .Select(s => new SpotDto
-            {
-                Id = s.Id,
-                Name = s.Name,
-                Country = s.Country,
-                Region = s.Region,
-                Latitude = s.Latitude,
-                Longitude = s.Longitude,
-                WaterType = s.WaterType,
-                BestWindDirections = s.BestWindDirections,
-                Description = s.Description,
-                ImageUrl = s.ImageUrl,
-                CreatedById = s.CreatedById,
-                CreatedByName = s.CreatedBy != null ? s.CreatedBy.FullName : null,
-                SessionsCount = s.Sessions.Count,
-                CreatedAtUtc = s.CreatedAtUtc
-            })
             .ToListAsync();
+
+        if (!string.IsNullOrWhiteSpace(sport) && !sport.Trim().Equals("Всички", StringComparison.OrdinalIgnoreCase))
+        {
+            var targetSport = sport.Trim();
+            spots = spots
+                .Where(s => ParseSports(s.SportsCsv)
+                    .Any(sp => sp.Equals(targetSport, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+        }
+
+        return spots.Select(MapSpotDto).ToList();
     }
 
     public async Task<SpotDto?> GetSpotByIdAsync(Guid id)
@@ -74,36 +76,27 @@ public class SpotService : ISpotService
 
         if (spot == null) return null;
 
-        return new SpotDto
-        {
-            Id = spot.Id,
-            Name = spot.Name,
-            Country = spot.Country,
-            Region = spot.Region,
-            Latitude = spot.Latitude,
-            Longitude = spot.Longitude,
-            WaterType = spot.WaterType,
-            BestWindDirections = spot.BestWindDirections,
-            Description = spot.Description,
-            ImageUrl = spot.ImageUrl,
-            CreatedById = spot.CreatedById,
-            CreatedByName = spot.CreatedBy?.FullName,
-            SessionsCount = spot.Sessions.Count,
-            CreatedAtUtc = spot.CreatedAtUtc
-        };
+        return MapSpotDto(spot);
     }
 
     public async Task<SpotDto> CreateSpotAsync(CreateSpotDto dto, Guid? userId)
     {
+        var sports = dto.Sports is { Count: > 0 }
+            ? dto.Sports.Select(s => s.Trim()).Where(s => s.Length > 0).Distinct().ToList()
+            : ["Кайт"];
+
         var spot = new Spot
         {
             Name = dto.Name,
+            ShortName = string.IsNullOrWhiteSpace(dto.ShortName) ? null : dto.ShortName.Trim(),
             Country = dto.Country,
             Region = dto.Region,
             Latitude = dto.Latitude,
             Longitude = dto.Longitude,
             WaterType = dto.WaterType,
             BestWindDirections = dto.BestWindDirections,
+            SportsCsv = string.Join(", ", sports),
+            VtmisStationId = string.IsNullOrWhiteSpace(dto.VtmisStationId) ? null : dto.VtmisStationId.Trim(),
             Description = dto.Description,
             ImageUrl = dto.ImageUrl,
             CreatedById = userId,
@@ -113,22 +106,40 @@ public class SpotService : ISpotService
         _context.Spots.Add(spot);
         await _context.SaveChangesAsync();
 
-        return new SpotDto
+        return MapSpotDto(spot);
+    }
+
+    private static SpotDto MapSpotDto(Spot spot) => new()
+    {
+        Id = spot.Id,
+        Name = spot.Name,
+        ShortName = spot.ShortName ?? spot.Name,
+        Country = spot.Country,
+        Region = spot.Region,
+        Latitude = spot.Latitude,
+        Longitude = spot.Longitude,
+        WaterType = spot.WaterType,
+        BestWindDirections = spot.BestWindDirections,
+        Sports = ParseSports(spot.SportsCsv),
+        VtmisStationId = spot.VtmisStationId,
+        Description = spot.Description,
+        ImageUrl = spot.ImageUrl,
+        CreatedById = spot.CreatedById,
+        CreatedByName = spot.CreatedBy?.FullName,
+        SessionsCount = spot.Sessions.Count,
+        CreatedAtUtc = spot.CreatedAtUtc
+    };
+
+    private static List<string> ParseSports(string? sportsCsv)
+    {
+        if (string.IsNullOrWhiteSpace(sportsCsv))
         {
-            Id = spot.Id,
-            Name = spot.Name,
-            Country = spot.Country,
-            Region = spot.Region,
-            Latitude = spot.Latitude,
-            Longitude = spot.Longitude,
-            WaterType = spot.WaterType,
-            BestWindDirections = spot.BestWindDirections,
-            Description = spot.Description,
-            ImageUrl = spot.ImageUrl,
-            CreatedById = spot.CreatedById,
-            SessionsCount = 0,
-            CreatedAtUtc = spot.CreatedAtUtc
-        };
+            return ["Кайт"];
+        }
+
+        return sportsCsv
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
     }
 
     public async Task<IEnumerable<KiteSessionDto>?> GetSpotSessionsAsync(Guid spotId)

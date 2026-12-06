@@ -23,9 +23,12 @@ public class SpotsController : ControllerBase
     public async Task<ActionResult<IEnumerable<SpotDto>>> GetSpots(
         [FromQuery] string? search,
         [FromQuery] string? country,
-        [FromQuery] WaterType? waterType)
+        [FromQuery] WaterType? waterType,
+        [FromQuery] string? sport = null)
     {
-        var spots = await _spotService.GetAllSpotsAsync(search, country, waterType);
+        var spots = string.IsNullOrWhiteSpace(sport)
+            ? await _spotService.GetAllSpotsAsync(search, country, waterType)
+            : await _spotService.GetAllSpotsAsync(search, country, waterType, sport);
         return Ok(spots);
     }
 
