@@ -142,6 +142,7 @@ class _CountryChatScreenState extends State<CountryChatScreen> {
                       final msg = _messages[index];
                       final isMe =
                           currentUserId != null && msg.senderId == currentUserId;
+                      final pz = context.pz;
                       return Align(
                         alignment: isMe
                             ? Alignment.centerRight
@@ -154,48 +155,30 @@ class _CountryChatScreenState extends State<CountryChatScreen> {
                             vertical: 10,
                           ),
                           decoration: BoxDecoration(
-                            color: isMe
-                                ? PwrZoneColors.oceanBlue.withValues(alpha: 0.3)
-                                : PwrZoneColors.surface,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: isMe
-                                  ? PwrZoneColors.primaryCyan.withValues(
-                                      alpha: 0.45,
-                                    )
-                                  : PwrZoneColors.border,
-                            ),
+                            color: isMe ? pz.accent : pz.bubbleIn,
+                            borderRadius: BorderRadius.circular(18),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    msg.senderName,
+                              if (!isMe)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 3),
+                                  child: Text(
+                                    '${msg.senderName} · ${PwrDateUtils.timeOnly(msg.createdAtUtc)}',
                                     style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: isMe
-                                          ? PwrZoneColors.primaryCyan
-                                          : PwrZoneColors.clubGold,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: pz.textSecondary,
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    PwrDateUtils.timeOnly(msg.createdAtUtc),
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      color: PwrZoneColors.textSubtle,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
+                                ),
                               Text(
                                 msg.content,
-                                style: const TextStyle(fontSize: 14),
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: isMe ? Colors.white : pz.text,
+                                ),
                               ),
                             ],
                           ),
@@ -206,9 +189,11 @@ class _CountryChatScreenState extends State<CountryChatScreen> {
           ),
           Container(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-            decoration: const BoxDecoration(
-              color: PwrZoneColors.surface,
-              border: Border(top: BorderSide(color: PwrZoneColors.border)),
+            decoration: BoxDecoration(
+              color: context.pz.card,
+              border: Border(
+                top: BorderSide(color: context.pz.hairline, width: 0.5),
+              ),
             ),
             child: SafeArea(
               top: false,
@@ -226,11 +211,11 @@ class _CountryChatScreenState extends State<CountryChatScreen> {
                   const SizedBox(width: 8),
                   IconButton.filled(
                     style: IconButton.styleFrom(
-                      backgroundColor: PwrZoneColors.primaryCyan,
-                      foregroundColor: PwrZoneColors.scaffoldBg,
+                      backgroundColor: context.pz.accent,
+                      foregroundColor: Colors.white,
                     ),
                     onPressed: _isSending ? null : _send,
-                    icon: const Icon(Icons.send),
+                    icon: const Icon(Icons.arrow_upward_rounded, size: 18),
                   ),
                 ],
               ),

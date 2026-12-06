@@ -32,6 +32,7 @@ class PwrZoneBrandMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pz = context.pz;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -40,8 +41,8 @@ class PwrZoneBrandMark extends StatelessWidget {
             width: fontSize + 12,
             height: fontSize + 12,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [PwrZoneColors.primaryCyan, PwrZoneColors.oceanBlue],
+              gradient: LinearGradient(
+                colors: [pz.accent, const Color(0xFF0051B3)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
@@ -50,7 +51,7 @@ class PwrZoneBrandMark extends StatelessWidget {
             child: Icon(
               Icons.air,
               size: fontSize,
-              color: PwrZoneColors.scaffoldBg,
+              color: Colors.white,
             ),
           ),
           const SizedBox(width: 8),
@@ -61,7 +62,7 @@ class PwrZoneBrandMark extends StatelessWidget {
             fontSize: fontSize,
             fontWeight: FontWeight.w900,
             letterSpacing: 1.2,
-            color: PwrZoneColors.textPrimary,
+            color: pz.text,
           ),
         ),
         Text(
@@ -70,7 +71,7 @@ class PwrZoneBrandMark extends StatelessWidget {
             fontSize: fontSize,
             fontWeight: FontWeight.w900,
             letterSpacing: 1.2,
-            color: PwrZoneColors.primaryCyan,
+            color: pz.accent,
           ),
         ),
       ],
@@ -95,6 +96,7 @@ class UserAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pz = context.pz;
     final initial = fallbackName.trim().isNotEmpty
         ? fallbackName.trim()[0].toUpperCase()
         : 'K';
@@ -105,13 +107,13 @@ class UserAvatar extends StatelessWidget {
 
     return CircleAvatar(
       radius: radius,
-      backgroundColor: accentColor.withValues(alpha: 0.22),
+      backgroundColor: pz.accentSoft,
       foregroundImage: hasValidUrl ? NetworkImage(avatarUrl!) : null,
       onForegroundImageError: hasValidUrl ? (_, __) {} : null,
       child: Text(
         initial,
         style: TextStyle(
-          color: PwrZoneColors.primaryCyan,
+          color: pz.accent,
           fontWeight: FontWeight.w700,
           fontSize: radius * 0.85,
         ),
@@ -140,7 +142,7 @@ class VerifiedClubBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -165,7 +167,7 @@ class VerifiedClubBadge extends StatelessWidget {
   }
 }
 
-/// Styled Midnight Ocean card container.
+/// Styled Apple HIG card container adapting automatically to OLED Dark and Beach Light themes.
 class PwrCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -182,13 +184,14 @@ class PwrCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pz = context.pz;
     final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-      side: BorderSide(color: borderColor ?? PwrZoneColors.border),
+      borderRadius: BorderRadius.circular(20),
+      side: BorderSide(color: borderColor ?? pz.hairline, width: 0.5),
     );
 
     return Material(
-      color: PwrZoneColors.surface,
+      color: pz.card,
       shape: shape,
       clipBehavior: Clip.antiAlias,
       child: onTap != null
@@ -216,12 +219,13 @@ class StatusBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pz = context.pz;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: color.withValues(alpha: 0.45)),
       ),
       child: Row(
@@ -233,9 +237,7 @@ class StatusBanner extends StatelessWidget {
             child: Text(
               message,
               style: TextStyle(
-                color: color == PwrZoneColors.errorRose
-                    ? PwrZoneColors.textPrimary
-                    : color,
+                color: color == PwrZoneColors.errorRose ? pz.text : color,
                 fontSize: 13,
                 fontWeight: FontWeight.w500,
               ),
@@ -264,6 +266,7 @@ class EmptyStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pz = context.pz;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -273,20 +276,20 @@ class EmptyStateView extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: PwrZoneColors.surfaceElevated,
+                color: pz.elevated,
                 shape: BoxShape.circle,
-                border: Border.all(color: PwrZoneColors.border),
+                border: Border.all(color: pz.hairline, width: 0.5),
               ),
-              child: Icon(icon, size: 32, color: PwrZoneColors.primaryCyan),
+              child: Icon(icon, size: 32, color: pz.accent),
             ),
             const SizedBox(height: 14),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
-                color: PwrZoneColors.textPrimary,
+                color: pz.text,
               ),
             ),
             if (subtitle != null) ...[
@@ -294,9 +297,9 @@ class EmptyStateView extends StatelessWidget {
               Text(
                 subtitle!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
-                  color: PwrZoneColors.textMuted,
+                  color: pz.textSecondary,
                 ),
               ),
             ],
@@ -323,32 +326,33 @@ class PwrMediaPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = borderRadius ?? BorderRadius.circular(12);
+    final pz = context.pz;
+    final radius = borderRadius ?? BorderRadius.circular(14);
     return ClipRRect(
       borderRadius: radius,
       child: Container(
         height: height,
         width: double.infinity,
-        color: PwrZoneColors.surfaceElevated,
+        color: pz.elevated,
         child: Image.network(
           url,
           fit: BoxFit.cover,
           errorBuilder: (context, error, stackTrace) {
-            return const Center(
+            return Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     Icons.image_outlined,
                     size: 32,
-                    color: PwrZoneColors.textSubtle,
+                    color: pz.textMuted,
                   ),
-                  SizedBox(height: 6),
+                  const SizedBox(height: 6),
                   Text(
                     'Медията не може да бъде заредена',
                     style: TextStyle(
                       fontSize: 12,
-                      color: PwrZoneColors.textSubtle,
+                      color: pz.textMuted,
                     ),
                   ),
                 ],

@@ -190,7 +190,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                       fontWeight: item.isRead
                                           ? FontWeight.w600
                                           : FontWeight.w700,
-                                      color: PwrZoneColors.textPrimary,
+                                      color: context.pz.text,
                                     ),
                                   ),
                                 ),

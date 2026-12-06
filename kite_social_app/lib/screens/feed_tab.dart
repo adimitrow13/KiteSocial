@@ -67,15 +67,17 @@ class _FeedTabState extends State<FeedTab> {
     return '${home.shortName} · ${w.kts.round()} kts ${w.dir}';
   }
 
-  void _openSpot(Spot spot) {
+  void _openSpot(Spot spot, {int initialTab = 0}) {
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => SpotDetailScreen(spot: spot)),
+      MaterialPageRoute(
+        builder: (_) => SpotDetailScreen(spot: spot, initialTab: initialTab),
+      ),
     );
   }
 
-  void _openSpotById(String spotId) {
+  void _openSpotById(String spotId, {int initialTab = 0}) {
     final sp = _state.spots.where((s) => s.id == spotId).firstOrNull;
-    if (sp != null) _openSpot(sp);
+    if (sp != null) _openSpot(sp, initialTab: initialTab);
   }
 
   void _openQuoteTarget(PostQuote quote) {
@@ -92,7 +94,7 @@ class _FeedTabState extends State<FeedTab> {
       return;
     }
     if (quote.kind == 'announcement') {
-      _openSpotById(quote.refId);
+      _openSpotById(quote.refId, initialTab: 1);
       return;
     }
     final targetPost = _state.feedPosts

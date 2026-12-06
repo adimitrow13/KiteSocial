@@ -3,6 +3,8 @@ import '../models/models.dart';
 import '../services/api_service.dart';
 import '../state/app_state.dart';
 import '../theme/pwrzone_theme.dart';
+import '../utils/wind_math.dart';
+import '../widgets/compose_sheet.dart';
 import '../widgets/pwrzone_widgets.dart';
 import 'public_profile_screen.dart';
 
@@ -122,21 +124,24 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final pz = context.pz;
     final isOwner = _state.currentUser?.id == _listing.sellerId;
 
     return Scaffold(
+      backgroundColor: pz.bg,
       appBar: AppBar(
+        backgroundColor: pz.glassBg,
         title: const Text('Детайли за обявата'),
         actions: [
           IconButton(
             tooltip: 'Запази',
             icon: Icon(
               _listing.isSavedByCurrentUser
-                  ? Icons.bookmark
-                  : Icons.bookmark_border,
+                  ? Icons.bookmark_rounded
+                  : Icons.bookmark_border_rounded,
               color: _listing.isSavedByCurrentUser
-                  ? PwrZoneColors.clubGold
-                  : PwrZoneColors.textSecondary,
+                  ? pz.gold
+                  : pz.textSecondary,
             ),
             onPressed: () async {
               await _state.toggleSaveListing(_listing.id);
@@ -149,9 +154,13 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
             },
           ),
         ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(0.5),
+          child: Divider(height: 0.5, color: pz.hairline),
+        ),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         children: [
           if (_listing.primaryImageUrl != null) ...[
             PwrMediaPreview(url: _listing.primaryImageUrl!, height: 220),
@@ -162,43 +171,53 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (_listing.isSold) ...[
-                  const VerifiedClubBadge(
+                  VerifiedClubBadge(
                     label: 'ПРОДАДЕНО',
-                    color: PwrZoneColors.errorRose,
+                    color: pz.red,
                     icon: Icons.sell_outlined,
                   ),
                   const SizedBox(height: 8),
                 ],
                 Text(
                   _listing.title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w800,
+                    color: pz.text,
                   ),
                 ),
                 const SizedBox(height: 8),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(
-                      '${_listing.priceBgn.toStringAsFixed(0)} лв.',
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w900,
-                        color: PwrZoneColors.primaryCyan,
+                Text(
+                  '${WindMath.formatEur(_listing.displayPriceEur)} €',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w900,
+                    color: pz.accent,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => showQuoteSheet(
+                      context,
+                      PostQuote(
+                        kind: 'listing',
+                        refId: _listing.id,
+                        author: 'Пазар · ${_listing.sellerName}',
+                        badgeType: 'none',
+                        title: _listing.title,
+                        meta:
+                            '${WindMath.formatEur(_listing.displayPriceEur)} € · ${_listing.size ?? _listing.category} · ${_listing.location}',
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Text(
-                      '(${_listing.priceEur.toStringAsFixed(0)} EUR)',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: PwrZoneColors.textMuted,
-                      ),
+                    icon: Icon(
+                      Icons.format_quote_rounded,
+                      size: 18,
+                      color: pz.accent,
                     ),
-                  ],
+                    label: const Text('Цитирай във Фийда'),
+                  ),
                 ),
               ],
             ),
@@ -226,25 +245,26 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                     children: [
                       Text(
                         _listing.sellerName,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 15,
+                          color: pz.text,
                         ),
                       ),
                       if (_listing.sellerClubName != null) ...[
                         const SizedBox(height: 4),
                         VerifiedClubBadge(
                           label: _listing.sellerClubName!,
-                          color: PwrZoneColors.verifiedEmerald,
+                          color: pz.green,
                           icon: Icons.verified,
                         ),
                       ],
                     ],
                   ),
                 ),
-                const Icon(
-                  Icons.chevron_right,
-                  color: PwrZoneColors.textMuted,
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: pz.textMuted,
                 ),
               ],
             ),
@@ -256,38 +276,46 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'Спецификации',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: pz.text,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 10,
                   runSpacing: 10,
                   children: [
-                    _specBox('Категория', _listing.category),
-                    _specBox('Състояние', _listing.condition),
+                    _specBox(context, 'Категория', _listing.category),
+                    _specBox(context, 'Състояние', _listing.condition),
                     if (_listing.year != null)
-                      _specBox('Година', '${_listing.year}'),
+                      _specBox(context, 'Година', '${_listing.year}'),
                     if (_listing.size != null && _listing.size!.isNotEmpty)
-                      _specBox('Размер', _listing.size!),
-                    _specBox('Локация', _listing.location),
+                      _specBox(context, 'Размер', _listing.size!),
+                    _specBox(context, 'Локация', _listing.location),
                   ],
                 ),
                 const SizedBox(height: 14),
-                const Divider(),
+                Divider(height: 0.5, color: pz.hairline),
                 const SizedBox(height: 10),
-                const Text(
+                Text(
                   'Описание',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: pz.text,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   _listing.description,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     height: 1.45,
-                    color: PwrZoneColors.textSecondary,
+                    color: pz.textSecondary,
                   ),
                 ),
               ],
@@ -314,8 +342,8 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                 const SizedBox(width: 10),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: PwrZoneColors.errorRose,
-                    side: const BorderSide(color: PwrZoneColors.errorRose),
+                    foregroundColor: pz.red,
+                    side: BorderSide(color: pz.red),
                   ),
                   onPressed: _isMutating ? null : _deleteListing,
                   icon: const Icon(Icons.delete_outline),
@@ -328,9 +356,13 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
+                  Text(
                     'Изпрати запитване до продавача',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: pz.text,
+                    ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
@@ -355,13 +387,14 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
     );
   }
 
-  Widget _specBox(String label, String value) {
+  Widget _specBox(BuildContext context, String label, String value) {
+    final pz = context.pz;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: PwrZoneColors.surfaceElevated,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: PwrZoneColors.border),
+        color: pz.bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: pz.hairline, width: 0.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -369,15 +402,16 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
         children: [
           Text(
             label,
-            style: const TextStyle(
-              fontSize: 11,
-              color: PwrZoneColors.textMuted,
-            ),
+            style: TextStyle(fontSize: 11, color: pz.textMuted),
           ),
           const SizedBox(height: 2),
           Text(
             value,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: pz.text,
+            ),
           ),
         ],
       ),

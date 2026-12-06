@@ -186,15 +186,18 @@ class _AddListingScreenState extends State<AddListingScreen> {
                         vertical: 14,
                       ),
                       decoration: BoxDecoration(
-                        color: PwrZoneColors.surfaceElevated,
+                        color: context.pz.elevated,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: PwrZoneColors.border),
+                        border: Border.all(
+                          color: context.pz.hairline,
+                          width: 0.5,
+                        ),
                       ),
                       child: Text(
-                        '${_computedEur.toStringAsFixed(0)} EUR',
-                        style: const TextStyle(
+                        '${_computedEur.toStringAsFixed(0)} €',
+                        style: TextStyle(
                           fontWeight: FontWeight.w700,
-                          color: PwrZoneColors.primaryCyan,
+                          color: context.pz.accent,
                         ),
                       ),
                     ),

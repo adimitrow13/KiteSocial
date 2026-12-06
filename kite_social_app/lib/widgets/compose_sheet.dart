@@ -575,38 +575,35 @@ class _ComposeSheetContentState extends State<_ComposeSheetContent> {
                       onChanged: (v) =>
                           setState(() => _windKnots = v.round()),
                     ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Времетраене',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: pz.textSecondary,
+                    Text(
+                      'Времетраене',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: pz.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: _durations.map((dur) {
+                        final selected = _durationMin == dur;
+                        return ChoiceChip(
+                          label: Text('$dur мин'),
+                          selected: selected,
+                          onSelected: (_) =>
+                              setState(() => _durationMin = dur),
+                          backgroundColor: pz.card,
+                          selectedColor: pz.accent,
+                          labelStyle: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: selected ? Colors.white : pz.text,
                           ),
-                        ),
-                        Wrap(
-                          spacing: 6,
-                          children: _durations.map((dur) {
-                            final selected = _durationMin == dur;
-                            return ChoiceChip(
-                              label: Text('$dur мин'),
-                              selected: selected,
-                              onSelected: (_) =>
-                                  setState(() => _durationMin = dur),
-                              backgroundColor: pz.card,
-                              selectedColor: pz.accent,
-                              labelStyle: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: selected ? Colors.white : pz.text,
-                              ),
-                              side: BorderSide.none,
-                              visualDensity: VisualDensity.compact,
-                            );
-                          }).toList(),
-                        ),
-                      ],
+                          side: BorderSide.none,
+                          visualDensity: VisualDensity.compact,
+                        );
+                      }).toList(),
                     ),
                     const SizedBox(height: 10),
                     Divider(height: 0.5, color: pz.hairline),
