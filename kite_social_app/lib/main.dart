@@ -20,7 +20,7 @@ class PwrZoneApp extends StatelessWidget {
       listenable: appState,
       builder: (context, _) {
         return MaterialApp(
-          title: 'PWRZONE',
+          title: 'PwrZone',
           debugShowCheckedModeBanner: false,
           theme: PwrZoneTheme.lightTheme,
           darkTheme: PwrZoneTheme.darkTheme,
