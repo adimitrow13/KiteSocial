@@ -12,3 +12,4 @@
 **/KiteSocial.Test
 **/KiteSocial.Tests
 **/*.md
+**/.env

@@ -22,7 +22,9 @@ public class TokenService : ITokenService
 
         if (string.IsNullOrWhiteSpace(jwtKey))
         {
-            throw new InvalidOperationException("Jwt:Key is not configured in appsettings or JWT_SECRET_KEY environment variable.");
+            throw new InvalidOperationException(
+                "JWT secret key is not configured. Set the JWT_SECRET_KEY environment variable " +
+                "or run: dotnet user-secrets set \"Jwt:Key\" \"<random string of at least 32 characters>\"");
         }
 
         _key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));

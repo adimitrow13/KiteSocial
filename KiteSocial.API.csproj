@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>a385e1ce-0f2c-4a4c-8d99-1e8cefed7ac5</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

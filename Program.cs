@@ -69,9 +69,23 @@ var jwtKey = Environment.GetEnvironmentVariable("JWT_SECRET_KEY")
     ?? Environment.GetEnvironmentVariable("JWT_KEY")
     ?? builder.Configuration["Jwt:Key"];
 
+// Sources, highest priority first: JWT_SECRET_KEY / JWT_KEY env vars, then configuration
+// "Jwt:Key" (user-secrets in Development, appsettings.*.json, Jwt__Key env var).
+const int MinJwtKeyLength = 32;
 if (string.IsNullOrWhiteSpace(jwtKey))
 {
-    throw new InvalidOperationException("Critical Security Failure: JWT Secret Key is missing. Set 'JWT_SECRET_KEY' environment variable.");
+    throw new InvalidOperationException(
+        "Critical Security Failure: JWT secret key is missing. Provide it in one of these ways:\n" +
+        "  1) Environment variable: JWT_SECRET_KEY=<random string of at least 32 characters> " +
+        "(Docker: set it in the .env file, see .env.example)\n" +
+        "  2) Local development (dotnet run): dotnet user-secrets set \"Jwt:Key\" \"<random string of at least 32 characters>\"\n" +
+        "Generate a key with: openssl rand -base64 48");
+}
+if (jwtKey.Length < MinJwtKeyLength)
+{
+    throw new InvalidOperationException(
+        $"Critical Security Failure: JWT secret key is too short ({jwtKey.Length} characters). " +
+        $"It must be at least {MinJwtKeyLength} characters long. Generate one with: openssl rand -base64 48");
 }
 var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
 
