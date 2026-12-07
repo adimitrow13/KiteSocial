@@ -109,7 +109,7 @@ void main() {
     expect(find.widgetWithText(ElevatedButton, 'Регистрация'), findsOneWidget);
   });
 
-  testWidgets('v3 Feed shows Conditions Hero, Сега на вода, Club Safety pin, and ComposeSheet',
+  testWidgets('Feed shows Conditions Hero, Сега на вода, Club Safety pin, and ComposeSheet',
       (WidgetTester tester) async {
     await AppState().enterDemoMode();
 
@@ -152,7 +152,7 @@ void main() {
     expect(find.text('WOO скок'), findsOneWidget);
   });
 
-  testWidgets('v3 Spots shows Best Today, Kavatsi offshore warning, Compare table, Sport filter, and SpotDetail Forecast',
+  testWidgets('Spots shows Best Today, Kavatsi offshore warning, Compare table, Sport filter, and SpotDetail Forecast',
       (WidgetTester tester) async {
     await AppState().enterDemoMode();
 

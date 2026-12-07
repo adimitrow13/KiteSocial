@@ -4,7 +4,7 @@ import '../state/app_state.dart';
 import '../theme/pwrzone_theme.dart';
 import '../widgets/apple_widgets.dart';
 
-/// Opens the unified PwrZone v3 bottom sheet for posting or logging a 5-second session.
+/// Opens the unified PwrZone bottom sheet for posting or logging a 5-second session.
 Future<void> showComposeSheet(
   BuildContext context, {
   bool attachSession = false,

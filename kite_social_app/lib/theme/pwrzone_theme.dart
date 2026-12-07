@@ -22,7 +22,7 @@ class PwrZoneColors {
   static const Color textSubtle = Color(0xFF636366);
 }
 
-/// Wind speed color thresholds in knots, matching Windfinder / PwrZone v3 scale.
+/// Wind speed color thresholds in knots, matching the Windfinder color scale.
 const List<int> windSpeedSteps = [12, 17, 22, 27, 32];
 
 const List<Color> _windDarkPalette = [
