@@ -5,7 +5,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: kitesocial-api
+    container_name: pwrzone-api
     restart: unless-stopped
     ports:
       - "5067:8080"
@@ -19,7 +19,7 @@ services:
 
   postgres:
     image: postgres:16-alpine
-    container_name: kitesocial-postgres
+    container_name: pwrzone-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-pwrzone}

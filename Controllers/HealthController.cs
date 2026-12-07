@@ -12,7 +12,7 @@ public class HealthController : ControllerBase
         return Ok(new
         {
             Status = "Healthy",
-            Service = "KiteSocial.API",
+            Service = "PwrZone API",
             Environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production",
             ServerTimeUtc = DateTime.UtcNow,
             Version = "1.0.0"
